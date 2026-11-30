@@ -809,8 +809,14 @@ class LoginSingupscreenController extends GetxController {
 
             box.write('otpFlow', 'LOGIN');
             box.write('is_logged_in', true);
-            box.write('has_mpin', true);
-            box.write('mpin_set', true);
+            final currentData = data;
+            final bool initialMpin = (currentData != null &&
+                (currentData['mpinSet'] == true ||
+                    (currentData['user'] is Map && (currentData['user'] as Map)['mpinSet'] == true))) ||
+                (box.read<bool>('mpin_set') == true);
+            box.write('has_mpin', initialMpin);
+            box.write('mpin_set', initialMpin);
+            box.write('is_mpin_set', initialMpin);
             if (Get.isRegistered<AppLockService>()) {
               AppLockService.to.clearColdStart();
             }
@@ -833,6 +839,7 @@ class LoginSingupscreenController extends GetxController {
 
             box.write('is_logged_in', true);
             final bool wasAppLockActive =
+                initialMpin &&
                 (box.read<bool>('app_lock_enabled') == true) &&
                 (box.read<bool>('app_lock_disabled') != true);
             box.write('app_lock_enabled', wasAppLockActive);
@@ -845,13 +852,25 @@ class LoginSingupscreenController extends GetxController {
             }
             closeOtpPopupOnly();
 
-            // Register device token with backend on successful login response
+            // Sync user profile from backend to get verified mpinSet status
             if (Get.isRegistered<ApiService>()) {
+              try {
+                await ApiService.to.fetchUserProfile(force: true);
+              } catch (_) {}
               ApiService.to.registerDeviceToken();
             }
 
+            final bool hasLiveMpin = (box.read<bool>('mpin_set') == true) ||
+                (box.read<bool>('has_mpin') == true) ||
+                (box.read<bool>('is_mpin_set') == true);
+
             AppSnackbar.success(verifyResponse.message ?? "Login successful");
-            Get.offAllNamed('/dashboard');
+            if (hasLiveMpin) {
+              Get.offAllNamed('/dashboard');
+            } else {
+              AppSnackbar.info("Please set up your 4-digit MPIN to secure your account.");
+              Get.offAllNamed('/create_mpin');
+            }
           } else {
             log(
               "[OTP Verify] Flow is REGISTER -> Saving registrationToken and redirecting to /createaccountview",

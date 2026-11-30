@@ -5,6 +5,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_svg/flutter_svg.dart';
 import 'package:get/get.dart';
+import 'package:package_info_plus/package_info_plus.dart';
 import 'package:transwallet/utilities/getStorage.dart';
 import 'package:transwallet/services/auth_service.dart';
 import 'package:transwallet/services/app_lock_service.dart';
@@ -12,6 +13,7 @@ import 'package:image_picker/image_picker.dart';
 import 'package:permission_handler/permission_handler.dart';
 import 'package:transwallet/services/api_service.dart';
 import 'package:transwallet/widgets/app_snackbar.dart';
+import 'package:transwallet/widgets/setup_mpin_dialog.dart';
 import 'package:transwallet/products/Dashboard%20screen/dashboardscreen_Controller.dart';
 import 'package:transwallet/products/Profile%20screen/profile%20details/profile_details_Controller.dart';
 import 'package:transwallet/products/Recharge%20and%20Bills/theme.dart';
@@ -38,6 +40,26 @@ class ProfilescreenController extends GetxController {
   var userName = "User".obs;
   var userPhone = "".obs;
 
+  var appVersion = "".obs;
+  var appBuildNumber = "".obs;
+  String get formattedVersion => appVersion.value.isNotEmpty
+      ? "Transcorp v${appVersion.value}"
+      : "Transcorp";
+
+  Future<void> fetchAppVersion() async {
+    try {
+      final info = await PackageInfo.fromPlatform();
+      if (info.version.isNotEmpty) {
+        appVersion.value = info.version;
+      }
+      if (info.buildNumber.isNotEmpty) {
+        appBuildNumber.value = info.buildNumber;
+      }
+    } catch (e) {
+      log("Error fetching package info: $e", name: "ProfilescreenController");
+    }
+  }
+
   void clear() {
     userName.value = "User";
     userPhone.value = "";
@@ -53,6 +75,7 @@ class ProfilescreenController extends GetxController {
   @override
   void onInit() {
     super.onInit();
+    fetchAppVersion();
     loadUserData();
     profilePictureUrl.value = box.read('profilePictureUrl')?.toString() ?? '';
     biometricEnabled.value = false;
@@ -62,7 +85,8 @@ class ProfilescreenController extends GetxController {
       appLockEnabled.value = AppLockService.to.isAppLockEnabled;
     } else {
       appLockTimeout.value = box.read('app_lock_timeout_seconds') ?? 30;
-      appLockEnabled.value = (box.read<bool>('app_lock_enabled') ?? false) &&
+      appLockEnabled.value = isUserMpinConfigured &&
+          (box.read<bool>('app_lock_enabled') ?? false) &&
           (box.read<bool>('app_lock_disabled') != true);
     }
     loadUserData();
@@ -424,6 +448,11 @@ class ProfilescreenController extends GetxController {
   }
 
   void toggleAppLock(bool val) {
+    if (val && !isUserMpinConfigured) {
+      appLockEnabled.value = false;
+      showSetupMpinPrompt(action: "enable App Lock");
+      return;
+    }
     appLockEnabled.value = val;
     box.write('app_lock_enabled', val);
     box.write('app_lock_disabled', !val);

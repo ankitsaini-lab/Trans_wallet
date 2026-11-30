@@ -1,5 +1,7 @@
 import 'package:flutter/material.dart';
 import 'package:get/get.dart';
+import 'package:transwallet/widgets/constsize.dart';
+
 import 'package:transwallet/products/Dashboard screen/controllers/wallet_card_controller.dart';
 import 'package:transwallet/products/Dashboard screen/widgets/realistic_wallet_widget.dart';
 import 'package:transwallet/products/Dashboard screen/widgets/mpin_verify_sheet.dart';
@@ -76,15 +78,22 @@ class _PremiumCardsSectionState extends State<PremiumCardsSection> {
 
   @override
   Widget build(BuildContext context) {
-    return Column(
-      crossAxisAlignment: CrossAxisAlignment.start,
-      children: [
-        RealisticWalletWidget(
-          controller: _walletController,
-          onCardTap: _onActiveCardTap,
+    return Center(
+      child: ConstrainedBox(
+        constraints: BoxConstraints(
+          maxWidth: context.isTabletOrLarger ? 440.0 : double.infinity,
         ),
-        const SizedBox(height: 35),
-      ],
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.center,
+          children: [
+            RealisticWalletWidget(
+              controller: _walletController,
+              onCardTap: _onActiveCardTap,
+            ),
+            const SizedBox(height: 35),
+          ],
+        ),
+      ),
     );
   }
 }

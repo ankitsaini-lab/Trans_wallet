@@ -240,8 +240,8 @@ class _DashboardscreenViewState extends State<DashboardscreenView> {
                     right: 0,
                     height: 180,
                     child: ClipRRect(
-                      borderRadius: const BorderRadius.vertical(
-                        bottom: Radius.elliptical(400, 50),
+                      borderRadius: BorderRadius.vertical(
+                        bottom: Radius.elliptical(context.screenWidth, 50),
                       ),
                       child: Image.asset(
                         "assets/dashboardbg.png",
@@ -263,6 +263,12 @@ class _DashboardscreenViewState extends State<DashboardscreenView> {
                         ),
 
                         Obx(() {
+                          if (!controller.isMpinSet.value) {
+                            return _animateWidget(
+                              delayIndex: 4,
+                              child: _buildMpinBanner(),
+                            );
+                          }
                           if (controller.isFullKycCompleted.value) {
                             return const SizedBox.shrink();
                           }
@@ -764,6 +770,89 @@ class _DashboardscreenViewState extends State<DashboardscreenView> {
           ),
         ),
       ],
+    );
+  }
+
+  Widget _buildMpinBanner() {
+    return Padding(
+      padding: const EdgeInsets.only(bottom: 24),
+      child: PressableScale(
+        onTap: () => Get.toNamed("/create_mpin"),
+        child: Container(
+          width: double.infinity,
+          padding: const EdgeInsets.all(18),
+          decoration: BoxDecoration(
+            color: const Color(0xFFFFF9E6),
+            borderRadius: BorderRadius.circular(24),
+            border: Border.all(color: const Color(0xFFFFD591), width: 1.5),
+            boxShadow: const [
+              BoxShadow(
+                color: Color.fromRGBO(0, 0, 0, 0.05),
+                blurRadius: 16,
+                offset: Offset(0, 6),
+              ),
+            ],
+          ),
+          child: Row(
+            children: [
+              Container(
+                width: 44,
+                height: 44,
+                decoration: const BoxDecoration(
+                  color: Color(0xFFFFE7BA),
+                  shape: BoxShape.circle,
+                ),
+                child: const Icon(
+                  Icons.lock_outline_rounded,
+                  color: Color(0xFFD46B08),
+                  size: 24,
+                ),
+              ),
+              const SizedBox(width: 14),
+              Expanded(
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Text(
+                      "Set Up Your 4-Digit MPIN",
+                      style: TextStyle(
+                        fontSize: context.responsive(14),
+                        fontWeight: FontWeight.w700,
+                        color: Colors.black,
+                      ),
+                    ),
+                    const SizedBox(height: 3),
+                    Text(
+                      "Required to view card details, send money, and secure your wallet.",
+                      style: TextStyle(
+                        fontSize: context.responsive(11.5),
+                        color: Colors.grey.shade700,
+                        height: 1.3,
+                      ),
+                    ),
+                  ],
+                ),
+              ),
+              const SizedBox(width: 8),
+              Container(
+                padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 8),
+                decoration: BoxDecoration(
+                  color: Colors.black,
+                  borderRadius: BorderRadius.circular(20),
+                ),
+                child: Text(
+                  "Set Up",
+                  style: TextStyle(
+                    fontSize: context.responsive(12),
+                    fontWeight: FontWeight.bold,
+                    color: Colors.white,
+                  ),
+                ),
+              ),
+            ],
+          ),
+        ),
+      ),
     );
   }
 

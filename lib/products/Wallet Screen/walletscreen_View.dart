@@ -17,6 +17,7 @@ import 'package:transwallet/utilities/string_extensions.dart';
 import 'package:transwallet/services/app_lock_service.dart';
 import 'package:transwallet/services/api_service.dart';
 import 'package:transwallet/widgets/custom_numeric_keypad.dart';
+import 'package:transwallet/widgets/setup_mpin_dialog.dart';
 
 class WalletscreenView extends GetView<WalletscreenController> {
   const WalletscreenView({super.key});
@@ -112,12 +113,19 @@ class WalletscreenView extends GetView<WalletscreenController> {
           top: 20,
           bottom: context.responsive(20),
         ),
-        child: Column(
-          children: [
-            _buildTotalBalanceCard(context),
-            height30,
-            _buildWalletList(context),
-          ],
+        child: Center(
+          child: ConstrainedBox(
+            constraints: BoxConstraints(
+              maxWidth: context.isTabletOrLarger ? 600.0 : double.infinity,
+            ),
+            child: Column(
+              children: [
+                _buildTotalBalanceCard(context),
+                height30,
+                _buildWalletList(context),
+              ],
+            ),
+          ),
         ),
       ),
     );
@@ -136,6 +144,10 @@ class WalletscreenView extends GetView<WalletscreenController> {
           if (isRevealed) {
             controller.hideBalance();
           } else {
+            if (!isUserMpinConfigured) {
+              showSetupMpinPrompt(action: "view wallet balance");
+              return;
+            }
             Get.bottomSheet(
               _MpinVerifySheet(
                 onSuccess: () => controller.revealBalance(),
@@ -149,7 +161,8 @@ class WalletscreenView extends GetView<WalletscreenController> {
         },
         child: Container(
           width: double.infinity,
-          height: context.responsive(155),
+          height: context.isTabletOrLarger ? 175.0 : context.responsive(155),
+          clipBehavior: Clip.antiAlias,
           decoration: BoxDecoration(
             // gradient: topBackgroundGradient,
             borderRadius: BorderRadius.circular(context.responsive(24)),
@@ -162,16 +175,13 @@ class WalletscreenView extends GetView<WalletscreenController> {
             ],
           ),
           child: Stack(
+            fit: StackFit.expand,
             children: [
-              Positioned(
-                right: 0,
-                bottom: 0,
-                left: 0,
-
-                top: 0,
+              Positioned.fill(
                 child: Image.asset(
                   "assets/bgimagewallet.png",
-                  fit: BoxFit.contain,
+                  fit: BoxFit.cover,
+                  alignment: Alignment.center,
                 ),
               ),
               Padding(
@@ -613,6 +623,19 @@ class _MpinVerifySheetState extends State<_MpinVerifySheet> {
   bool _isVerifying = false;
   bool _hasError = false;
   String _errorMessage = "";
+
+  @override
+  void initState() {
+    super.initState();
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (!isUserMpinConfigured) {
+        if (Navigator.of(context).canPop()) {
+          Navigator.of(context).pop();
+        }
+        showSetupMpinPrompt(action: widget.title);
+      }
+    });
+  }
 
   void _keypadPress(String value) {
     if (_isVerifying) return;

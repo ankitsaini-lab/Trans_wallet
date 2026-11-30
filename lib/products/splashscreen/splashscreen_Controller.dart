@@ -254,7 +254,8 @@ class SplashscreenController extends GetxController {
 
       final bool hasMpin =
           (box.read<bool>('has_mpin') == true) ||
-          (box.read<bool>('mpin_set') == true);
+          (box.read<bool>('mpin_set') == true) ||
+          (box.read<bool>('is_mpin_set') == true);
 
       final bool isLoggedIn = isExplicitlyLoggedIn && hasToken && hasMpin;
 
@@ -265,6 +266,13 @@ class SplashscreenController extends GetxController {
           AppLockService.to.lockForColdStart();
         }
         Get.offAllNamed('/dashboard');
+        return;
+      }
+
+      // If user has an active token but no MPIN set, prompt them to set up MPIN first
+      if (hasToken && !hasMpin) {
+        debugPrint('[Splash] Active session but MPIN not configured -> /create_mpin');
+        Get.offAllNamed('/create_mpin');
         return;
       }
 

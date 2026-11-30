@@ -25,7 +25,9 @@ class AppLockOverlay extends StatelessWidget {
       children: [
         child,
         Obx(() {
-          if (!lockService.isLocked.value || !lockService.isAppLockEnabled) {
+          if (!lockService.isLocked.value ||
+              !lockService.isAppLockEnabled ||
+              !lockService.hasMpin) {
             return const SizedBox.shrink();
           }
 
@@ -181,10 +183,8 @@ class _AppLockScreenViewState extends State<_AppLockScreenView>
                           mainAxisAlignment: MainAxisAlignment.center,
                           crossAxisAlignment: CrossAxisAlignment.center,
                           children: [
-                            // Top Balancer Spacer (Centers the entire cluster)
                             const Spacer(flex: 1),
 
-                            // 1. 3D Red Shield with Padlock Illustration
                             Image.asset(
                               'assets/Applock .png',
                               height: shieldHeight,
@@ -208,7 +208,6 @@ class _AppLockScreenViewState extends State<_AppLockScreenView>
 
                             SizedBox(height: gapShieldToTitle),
 
-                            // 2. Title: 'App Locked'
                             Text(
                               "App Locked",
                               textAlign: TextAlign.center,
@@ -224,7 +223,6 @@ class _AppLockScreenViewState extends State<_AppLockScreenView>
 
                             SizedBox(height: gapTitleToSubtitle),
 
-                            // 3. Subtitle: 'Enter Your 4-Digit MPIN To Unlock'
                             Text(
                               "Enter Your 4-Digit MPIN To Unlock",
                               textAlign: TextAlign.center,
@@ -240,7 +238,6 @@ class _AppLockScreenViewState extends State<_AppLockScreenView>
 
                             SizedBox(height: gapSubtitleToDots),
 
-                            // 4. 4 PIN Indicator Circles with Animated Shake
                             AnimatedBuilder(
                               animation: _shakeAnimation,
                               builder: (context, child) {
@@ -260,7 +257,6 @@ class _AppLockScreenViewState extends State<_AppLockScreenView>
                               ),
                             ),
 
-                            // Status / Error Banner (Compact overlay if error/verifying exists)
                             _buildStatusOrErrorBadge(
                               context: context,
                               lockService: lockService,
@@ -270,7 +266,6 @@ class _AppLockScreenViewState extends State<_AppLockScreenView>
 
                             SizedBox(height: gapDotsToKeypad),
 
-                            // 5. Numeric Keypad (Flat #F4F6F7 Circular Buttons)
                             _buildKeypad(
                               context: context,
                               lockService: lockService,
@@ -280,14 +275,12 @@ class _AppLockScreenViewState extends State<_AppLockScreenView>
 
                             SizedBox(height: gapKeypadToFooter),
 
-                            // 6. Footer: 'Forgot MPIN?' | 'Log Out'
                             _buildFooterActions(
                               context: context,
                               lockService: lockService,
                               isCompact: isCompact,
                             ),
 
-                            // Bottom Balancer Spacer (Balances with Top Spacer)
                             const Spacer(flex: 1),
                           ],
                         ),
@@ -410,9 +403,7 @@ class _AppLockScreenViewState extends State<_AppLockScreenView>
       buttonSize: context.responsive(
         isVeryCompact ? 56 : (isCompact ? 62 : 68),
       ),
-      vGap: context.responsive(
-        isVeryCompact ? 14 : (isCompact ? 18 : 22),
-      ),
+      vGap: context.responsive(isVeryCompact ? 14 : (isCompact ? 18 : 22)),
       keypadWidth: context.responsive(
         isVeryCompact ? 236 : (isCompact ? 254 : 268),
       ),

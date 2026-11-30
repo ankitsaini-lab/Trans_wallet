@@ -4,6 +4,7 @@ import 'package:transwallet/products/Order%20Card%20screen/order%20card%20screen
 import 'package:transwallet/products/Order%20Card%20screen/Review%20order%20Details/review_order_details_Controller.dart';
 import 'package:transwallet/products/Wallet%20Screen/Add%20Money/addmoney_Controller.dart';
 import 'package:transwallet/utilities/getStorage.dart';
+import 'package:transwallet/widgets/setup_mpin_dialog.dart';
 
 class PaymentMethodController extends GetxController {
   final RxInt selectedMethod = 1
@@ -65,6 +66,10 @@ class PaymentMethodController extends GetxController {
   }
 
   void processPayment() {
+    if (!isUserMpinConfigured) {
+      showSetupMpinPrompt(action: "authorize card order payment");
+      return;
+    }
     Get.bottomSheet(
       MpinVerifySheetForPayment(
         onSuccess: () => _executePayment(),

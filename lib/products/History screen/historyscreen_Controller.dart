@@ -23,7 +23,6 @@ class HistoryscreenController extends GetxController {
   var isSearchActive = false.obs;
   var isFilterActive = true.obs;
 
-  /// Helper to calculate 1 month prior to a given date safely
   static DateTime _getOneMonthAgo(DateTime date) {
     final year = date.month == 1 ? date.year - 1 : date.year;
     final month = date.month == 1 ? 12 : date.month - 1;
@@ -115,7 +114,7 @@ class HistoryscreenController extends GetxController {
     if (!scrollController.hasClients) return;
     final maxScroll = scrollController.position.maxScrollExtent;
     final currentScroll = scrollController.position.pixels;
-    // Automatically trigger next page when within 200px of bottom
+
     if (maxScroll - currentScroll <= 200) {
       if (hasMore.value && !isLoadingMore.value && !isLoading.value) {
         loadMore();
@@ -130,7 +129,6 @@ class HistoryscreenController extends GetxController {
 
       if (!matchesSearch) return false;
 
-      // Date filtering
       if (selectedDateRange.value != null && tx["rawDate"] != null) {
         DateTime txDate = tx["rawDate"];
         DateTimeRange range = selectedDateRange.value!;
@@ -198,8 +196,6 @@ class HistoryscreenController extends GetxController {
       final parsed = DateTime.parse(str);
       DateTime localDate = parsed.toLocal();
 
-      // If device is in UTC (e.g. emulator), but the string has an explicit offset (e.g. +05:30),
-      // preserve Indian Standard Time (IST):
       if (DateTime.now().timeZoneOffset == Duration.zero) {
         final offsetRegex = RegExp(r'([+-])(\d{2}):?(\d{2})$');
         final match = offsetRegex.firstMatch(str);
@@ -210,7 +206,6 @@ class HistoryscreenController extends GetxController {
           final offset = Duration(hours: hours, minutes: minutes) * sign;
           localDate = parsed.add(offset);
         } else if (str.endsWith('Z')) {
-          // If UTC ISO string and device is UTC, convert to IST (+05:30) for Transwallet
           localDate = parsed.add(const Duration(hours: 5, minutes: 30));
         }
       }
@@ -326,7 +321,7 @@ class HistoryscreenController extends GetxController {
           }
 
           transactions.value = parsedList;
-          // If returned length is >= pageSize (20), show pagination to get all list
+
           hasMore.value = rawItems.length >= pageSize;
           isLoading.value = false;
           return;
@@ -383,7 +378,7 @@ class HistoryscreenController extends GetxController {
 
           transactions.addAll(nextItems);
           currentPage = nextPage;
-          // If returned items count is >= pageSize (20), there may be another page
+
           hasMore.value = rawItems.length >= pageSize;
         } else {
           hasMore.value = false;
@@ -400,7 +395,6 @@ class HistoryscreenController extends GetxController {
     }
   }
 
-  /// Sets the From date, adjusting To date if necessary and reloading
   Future<void> setFromDate(DateTime newFrom) async {
     final normalizedFrom = DateTime(newFrom.year, newFrom.month, newFrom.day);
     fromDate.value = normalizedFrom;
@@ -417,7 +411,6 @@ class HistoryscreenController extends GetxController {
     await loadData();
   }
 
-  /// Sets the To date, adjusting From date if necessary and reloading
   Future<void> setToDate(DateTime newTo) async {
     final normalizedTo = DateTime(newTo.year, newTo.month, newTo.day);
     toDate.value = normalizedTo;
@@ -434,7 +427,6 @@ class HistoryscreenController extends GetxController {
     await loadData();
   }
 
-  /// Sets both dates simultaneously and reloads
   Future<void> setDateRange(DateTime start, DateTime end) async {
     final normalizedStart = DateTime(start.year, start.month, start.day);
     final normalizedEnd = DateTime(end.year, end.month, end.day);
@@ -449,7 +441,6 @@ class HistoryscreenController extends GetxController {
     await loadData();
   }
 
-  /// Resets back to the default 1-month range
   Future<void> resetToDefaultMonth() async {
     final today = defaultToDate;
     final oneMonthAgo = defaultFromDate;
@@ -461,7 +452,6 @@ class HistoryscreenController extends GetxController {
     await loadData();
   }
 
-  /// Interactive Date Picker for From Date
   Future<void> pickFromDate(BuildContext context) async {
     final now = DateTime.now();
     final today = DateTime(now.year, now.month, now.day);
@@ -493,7 +483,6 @@ class HistoryscreenController extends GetxController {
     }
   }
 
-  /// Interactive Date Picker for To Date
   Future<void> pickToDate(BuildContext context) async {
     final now = DateTime.now();
     final today = DateTime(now.year, now.month, now.day);
@@ -525,7 +514,6 @@ class HistoryscreenController extends GetxController {
     }
   }
 
-  /// Interactive Date Range Picker
   Future<void> pickDateRange(BuildContext context) async {
     final now = DateTime.now();
     final today = DateTime(now.year, now.month, now.day);

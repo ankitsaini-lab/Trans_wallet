@@ -54,6 +54,9 @@ void main() {
     await GetStorage.init();
     await GetStorage().erase();
     GetStorage().write('app_lock_enabled', true);
+    GetStorage().write('mpin_set', true);
+    GetStorage().write('has_mpin', true);
+    GetStorage().write('is_mpin_set', true);
     GetStorage().write('app_lock_timeout_seconds', 2);
     Get.reset();
     Get.testMode = true;
@@ -146,6 +149,29 @@ void main() {
       Get.put(AuthService());
       final lockService = Get.put(AppLockService());
       await lockService.init();
+
+      lockService.didChangeAppLifecycleState(AppLifecycleState.paused);
+      await Future.delayed(const Duration(milliseconds: 2100));
+      lockService.didChangeAppLifecycleState(AppLifecycleState.resumed);
+
+      expect(lockService.isLocked.value, isFalse);
+    });
+
+    test('App does NOT lock when backgrounded if mpinSet is false', () async {
+      final storage = GetStorage();
+      storage.write('is_logged_in', true);
+      storage.write('accessToken', 'mock_token_123');
+      storage.write('mpin_set', false);
+      storage.write('has_mpin', false);
+      storage.write('is_mpin_set', false);
+
+      Get.put(AuthService());
+      final lockService = Get.put(AppLockService());
+      await lockService.init();
+
+      expect(lockService.hasMpin, isFalse);
+      expect(lockService.isAppLockEnabled, isFalse);
+      expect(lockService.canAppLock, isFalse);
 
       lockService.didChangeAppLifecycleState(AppLifecycleState.paused);
       await Future.delayed(const Duration(milliseconds: 2100));

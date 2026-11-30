@@ -12,6 +12,7 @@ import 'package:transwallet/utilities/string_extensions.dart';
 import 'package:transwallet/widgets/user_avatar.dart';
 import 'package:transwallet/products/Profile%20screen/change_pin/change_pin_view.dart';
 import 'package:transwallet/products/Profile%20screen/widgets/profile_info_sheets.dart';
+import 'package:transwallet/widgets/setup_mpin_dialog.dart';
 
 class ProfilescreenView extends GetView<ProfilescreenController> {
   const ProfilescreenView({super.key});
@@ -280,9 +281,16 @@ class ProfilescreenView extends GetView<ProfilescreenController> {
                 _buildRow(
                   context,
                   iconAsset: "assets/changepin.svg",
-                  title: "Change MPIN",
+                  title: isUserMpinConfigured ? "Change MPIN" : "Set MPIN",
+                  subtitle: isUserMpinConfigured
+                      ? null
+                      : "Create your 4-digit security PIN",
                   onTap: () {
-                    Get.to(() => const ChangePinView());
+                    if (isUserMpinConfigured) {
+                      Get.to(() => const ChangePinView());
+                    } else {
+                      Get.toNamed('/create_mpin');
+                    }
                   },
                 ),
               ],
@@ -377,11 +385,13 @@ class ProfilescreenView extends GetView<ProfilescreenController> {
 
             SizedBox(height: context.responsive(24)),
 
-            Text(
-              "Transcorp v2.4.1",
-              style: TextStyle(
-                color: Colors.grey,
-                fontSize: context.responsive(12),
+            Obx(
+              () => Text(
+                controller.formattedVersion,
+                style: TextStyle(
+                  color: Colors.grey,
+                  fontSize: context.responsive(12),
+                ),
               ),
             ),
 

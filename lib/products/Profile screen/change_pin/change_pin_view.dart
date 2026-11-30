@@ -13,6 +13,7 @@ import 'package:transwallet/widgets/app_bar_back_button.dart';
 import 'package:transwallet/widgets/app_snackbar.dart';
 import 'package:transwallet/widgets/constsize.dart';
 import 'package:transwallet/widgets/custom_numeric_keypad.dart';
+import 'package:transwallet/widgets/setup_mpin_dialog.dart';
 
 class ChangePinView extends StatefulWidget {
   const ChangePinView({super.key});
@@ -46,6 +47,11 @@ class _ChangePinViewState extends State<ChangePinView> {
   @override
   void initState() {
     super.initState();
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (!isUserMpinConfigured) {
+        Get.offNamed('/create_mpin');
+      }
+    });
     _step = 1; // Always start by asking for existing PIN
   }
 
@@ -106,24 +112,10 @@ class _ChangePinViewState extends State<ChangePinView> {
       _errorMessage = '';
       if (_step == 1 && _currentPin.isNotEmpty) {
         _currentPin = _currentPin.substring(0, _currentPin.length - 1);
-      } else if (_step == 2) {
-        if (_newPin.isNotEmpty) {
-          _newPin = _newPin.substring(0, _newPin.length - 1);
-        } else {
-          _step = 1;
-          if (_currentPin.isNotEmpty) {
-            _currentPin = _currentPin.substring(0, _currentPin.length - 1);
-          }
-        }
-      } else if (_step == 3) {
-        if (_confirmPin.isNotEmpty) {
-          _confirmPin = _confirmPin.substring(0, _confirmPin.length - 1);
-        } else {
-          _step = 2;
-          if (_newPin.isNotEmpty) {
-            _newPin = _newPin.substring(0, _newPin.length - 1);
-          }
-        }
+      } else if (_step == 2 && _newPin.isNotEmpty) {
+        _newPin = _newPin.substring(0, _newPin.length - 1);
+      } else if (_step == 3 && _confirmPin.isNotEmpty) {
+        _confirmPin = _confirmPin.substring(0, _confirmPin.length - 1);
       }
     });
   }

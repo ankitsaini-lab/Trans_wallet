@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+ 
 
 const SizedBox height2 = SizedBox(height: 2);
 const SizedBox height4 = SizedBox(height: 4);
@@ -33,4 +34,7 @@ extension ResponsiveSize on BuildContext {
   double get scaleFactor => (screenWidth / 390).clamp(0.85, 1.15);
 
   double responsive(double size) => size * scaleFactor;
+
+  bool get isTabletOrLarger => screenWidth >= 600;
+  bool get isLargeTabletScreen => screenWidth >= 1024;
 }

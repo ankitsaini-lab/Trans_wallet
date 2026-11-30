@@ -210,6 +210,12 @@ class AuthService extends GetxService {
   /// Check if user is logged in
   bool get isLoggedIn => _storage.read<bool>(_keyIsLoggedIn) ?? false;
 
+  /// Check whether MPIN is set up for the active user session
+  bool get isMpinSet =>
+      (_storage.read<bool>('mpin_set') == true) ||
+      (_storage.read<bool>('has_mpin') == true) ||
+      (_storage.read<bool>('is_mpin_set') == true);
+
   /// Global lock flag preventing duplicate or trailing calls during logout
   bool _isLoggingOut = false;
   bool get isLoggingOut => _isLoggingOut;

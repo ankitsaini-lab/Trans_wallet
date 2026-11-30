@@ -14,16 +14,14 @@ import 'package:transwallet/products/Profile screen/change_pin/forgot_pin_view.d
 
 enum ExternalFlowType {
   none,
-  payment, // PayU Checkout / Payment Gateway
-  vkyc, // VKYC WebView, camera/video, redirect/callback
-  mediaPicker, // Camera / Gallery picker
-  customWebview, // Approved secure WebView
-  externalBrowser, // External browser URL flow
-  forgotPin, // Forgot MPIN flow
+  payment,
+  vkyc,
+  mediaPicker,
+  customWebview,
+  externalBrowser,
+  forgotPin,
 }
 
-/// Service that monitors application lifecycle and locks the app
-/// after being backgrounded for at least 2 seconds.
 class AppLockService extends GetxService with WidgetsBindingObserver {
   static AppLockService get to => Get.find<AppLockService>();
 
@@ -67,13 +65,37 @@ class AppLockService extends GetxService with WidgetsBindingObserver {
     developer.log('[AppLockService] Set app lock timeout to $seconds seconds');
   }
 
-  /// Returns whether App Lock is enabled (App Lock is always ON for logged-in users)
-  bool get isAppLockEnabled => isUserLoggedIn;
+  /// Returns whether MPIN is configured for the active user
+  bool get hasMpin {
+    // If explicitly marked as false, MPIN is definitely not configured
+    if (_storage.read<bool>('mpin_set') == false ||
+        _storage.read<bool>('has_mpin') == false ||
+        _storage.read<bool>('is_mpin_set') == false) {
+      return false;
+    }
+    return (_storage.read<bool>('mpin_set') == true) ||
+        (_storage.read<bool>('has_mpin') == true) ||
+        (_storage.read<bool>('is_mpin_set') == true) ||
+        ((_storage.read<String>('saved_mpin') ?? '').isNotEmpty);
+  }
 
-  /// Toggles App Lock setting (App Lock is always ON for logged in users)
+  /// Returns whether App Lock is enabled (Requires logged-in user with MPIN configured)
+  bool get isAppLockEnabled => isUserLoggedIn && hasMpin;
+
+  /// Toggles App Lock setting (Only enabled when MPIN is configured)
   void setAppLockEnabled(bool enabled) {
+    if (enabled && !hasMpin) {
+      developer.log(
+        '[AppLockService] Cannot enable App Lock because MPIN is not configured.',
+      );
+      _storage.write('app_lock_enabled', false);
+      _storage.write('app_lock_disabled', true);
+      return;
+    }
+    _storage.write('app_lock_enabled', enabled);
+    _storage.write('app_lock_disabled', !enabled);
     developer.log(
-      '[AppLockService] App Lock is permanently enabled for logged in users.',
+      '[AppLockService] App Lock set to $enabled (hasMpin: $hasMpin)',
     );
   }
 
@@ -112,13 +134,14 @@ class AppLockService extends GetxService with WidgetsBindingObserver {
     // Purge any stale lockout keys from storage so every entry calls live API
     clearMpinLockout();
     WidgetsBinding.instance.addObserver(this);
-    if (canAppLock && isUserLoggedIn) {
+    if (canAppLock && isUserLoggedIn && hasMpin) {
       developer.log(
         '[AppLockService] Initialized from cold start for logged in user.',
       );
       _isColdStart = true;
     } else {
       _isColdStart = false;
+      isLocked.value = false;
     }
     return this;
   }
@@ -254,14 +277,17 @@ class AppLockService extends GetxService with WidgetsBindingObserver {
   }
 
   /// Checks whether app lock should trigger when backgrounded:
-  /// Only activates when the user is logged in and no external secure flow is active.
+  /// Only activates when the user is logged in, MPIN is configured, and no external secure flow is active.
   bool get canAppLock {
     // Developer test mode: bypass all guards so lock triggers on any screen
     if (_storage.read<bool>('app_lock_test_mode') == true) {
       return true;
     }
 
-    // App Lock is always ON for logged-in users
+    // App Lock can NEVER activate if MPIN is not configured
+    if (!hasMpin) return false;
+
+    // App Lock requires user to be logged in
     if (!isUserLoggedIn) return false;
 
     // Media picker, payment flow, VKYC flow, or any other external secure flow active
@@ -392,6 +418,12 @@ class AppLockService extends GetxService with WidgetsBindingObserver {
 
   /// Manually trigger app lock (e.g. user action or test)
   void lockApp() {
+    if (!hasMpin) {
+      developer.log(
+        '[AppLockService] lockApp aborted: MPIN is not configured.',
+      );
+      return;
+    }
     isLocked.value = true;
     isManualMpin.value = true;
     biometricFailedAttempts.value = 0;
@@ -407,7 +439,7 @@ class AppLockService extends GetxService with WidgetsBindingObserver {
 
   /// Locks the app immediately upon cold-start navigation to protected screens
   void lockForColdStart() {
-    if (!canAppLock) return;
+    if (!canAppLock || !hasMpin) return;
     developer.log(
       '[AppLockService] Cold start lock triggered for logged-in user.',
     );
@@ -574,7 +606,6 @@ class AppLockService extends GetxService with WidgetsBindingObserver {
     }
   }
 
-  /// Clears the entire entered PIN and any error
   void clearPin() {
     _errorClearTimer?.cancel();
     isVerifyingPin.value = false;
@@ -583,14 +614,12 @@ class AppLockService extends GetxService with WidgetsBindingObserver {
     HapticFeedback.mediumImpact();
   }
 
-  /// Opens the Forgot MPIN screen directly within the lock overlay without routing through the underlying screen
   void openForgotPinScreen() {
     _resetPinInput();
     startExternalFlow(ExternalFlowType.forgotPin);
     isResettingPinFromLock.value = true;
   }
 
-  /// Handles successful MPIN reset from the lock screen
   void onForgotPinSuccessFromLock() {
     clearMpinLockout();
     _resetPinInput();
@@ -605,7 +634,6 @@ class AppLockService extends GetxService with WidgetsBindingObserver {
     });
   }
 
-  /// Handles cancellation or back navigation from Forgot MPIN screen
   void onForgotPinCancelFromLock() {
     clearMpinLockout();
     _resetPinInput();
@@ -615,7 +643,6 @@ class AppLockService extends GetxService with WidgetsBindingObserver {
     isManualMpin.value = true;
   }
 
-  /// Verifies entered MPIN against stored MPIN or API backend
   Future<bool> verifyMpin(String pinToVerify) async {
     _errorClearTimer?.cancel();
 

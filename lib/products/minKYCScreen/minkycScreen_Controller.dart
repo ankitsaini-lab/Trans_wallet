@@ -7,6 +7,8 @@ import 'package:get_storage/get_storage.dart';
 import 'package:transwallet/products/Recharge%20and%20Bills/recharge_bills_screens.dart';
 import 'package:transwallet/products/login_singupscreen/create%20Account/createaccount_Controller.dart';
 import 'package:transwallet/services/api_service.dart';
+import 'package:transwallet/services/app_lock_service.dart';
+import 'package:transwallet/widgets/setup_mpin_dialog.dart';
 import 'package:transwallet/services/auth_service.dart';
 import 'package:transwallet/widgets/dob_picker.dart';
 import 'package:transwallet/utilities/getStorage.dart';
@@ -1432,15 +1434,8 @@ class _CreateMpinScreenState extends State<CreateMpinScreen> {
       _errorMessage = '';
       if (_step == 1 && _mpin.isNotEmpty) {
         _mpin = _mpin.substring(0, _mpin.length - 1);
-      } else if (_step == 2) {
-        if (_confirmMpin.isNotEmpty) {
-          _confirmMpin = _confirmMpin.substring(0, _confirmMpin.length - 1);
-        } else {
-          _step = 1;
-          if (_mpin.isNotEmpty) {
-            _mpin = _mpin.substring(0, _mpin.length - 1);
-          }
-        }
+      } else if (_step == 2 && _confirmMpin.isNotEmpty) {
+        _confirmMpin = _confirmMpin.substring(0, _confirmMpin.length - 1);
       }
     });
   }
@@ -1472,6 +1467,7 @@ class _CreateMpinScreenState extends State<CreateMpinScreen> {
       setState(() {
         _hasError = true;
         _errorMessage = 'MPINs do not match. Try again.';
+        _confirmMpin = '';
       });
       return;
     }
@@ -1524,8 +1520,14 @@ class _CreateMpinScreenState extends State<CreateMpinScreen> {
 
           box.write('has_mpin', true);
           box.write('mpin_set', true);
+          box.write('is_mpin_set', true);
           box.write('saved_mpin', _confirmMpin);
           box.write('is_logged_in', true);
+          box.write('app_lock_enabled', true);
+          box.write('app_lock_disabled', false);
+          if (Get.isRegistered<AppLockService>()) {
+            AppLockService.to.setAppLockEnabled(true);
+          }
           box.write('registration_in_progress', false);
           box.remove('otpFlow');
           box.remove('registrationToken');
@@ -1586,21 +1588,34 @@ class _CreateMpinScreenState extends State<CreateMpinScreen> {
 
   @override
   Widget build(BuildContext context) {
-    return Scaffold(
-      backgroundColor: Colors.white,
-      body: SafeArea(
-        child: LayoutBuilder(
-          builder: (context, constraints) {
-            return SingleChildScrollView(
-              physics: const BouncingScrollPhysics(),
-              child: ConstrainedBox(
-                constraints: BoxConstraints(minHeight: constraints.maxHeight),
-                child: IntrinsicHeight(
-                  child: Padding(
-                    padding: const EdgeInsets.symmetric(horizontal: 28),
-                    child: Column(
-                      children: [
-                        const SizedBox(height: 24),
+    return PopScope(
+      canPop: false,
+      onPopInvokedWithResult: (didPop, result) {
+        if (didPop) return;
+        if (_step == 2) {
+          setState(() {
+            _step = 1;
+            _confirmMpin = '';
+            _hasError = false;
+            _errorMessage = '';
+          });
+        }
+      },
+      child: Scaffold(
+        backgroundColor: Colors.white,
+        body: SafeArea(
+          child: LayoutBuilder(
+            builder: (context, constraints) {
+              return SingleChildScrollView(
+                physics: const BouncingScrollPhysics(),
+                child: ConstrainedBox(
+                  constraints: BoxConstraints(minHeight: constraints.maxHeight),
+                  child: IntrinsicHeight(
+                    child: Padding(
+                      padding: const EdgeInsets.symmetric(horizontal: 28),
+                      child: Column(
+                        children: [
+                          const SizedBox(height: 24),
 
                         AnimatedSwitcher(
                           duration: const Duration(milliseconds: 400),
@@ -1697,11 +1712,50 @@ class _CreateMpinScreenState extends State<CreateMpinScreen> {
                           Row(
                             mainAxisAlignment: MainAxisAlignment.center,
                             children: [
-                              _StepDot(active: _step == 1, done: _step > 1),
+                              GestureDetector(
+                                onTap: _isLoading
+                                    ? null
+                                    : () {
+                                        if (_step == 2) {
+                                          setState(() {
+                                            _step = 1;
+                                            _confirmMpin = '';
+                                            _hasError = false;
+                                            _errorMessage = '';
+                                          });
+                                        }
+                                      },
+                                child: _StepDot(
+                                  active: _step == 1,
+                                  done: _step > 1,
+                                ),
+                              ),
                               const SizedBox(width: 8),
                               _StepDot(active: _step == 2),
                             ],
                           ),
+
+                        if (_step == 2 && !_isSuccess && !_isLoading) ...[
+                          const SizedBox(height: 10),
+                          GestureDetector(
+                            onTap: () {
+                              setState(() {
+                                _step = 1;
+                                _confirmMpin = '';
+                                _hasError = false;
+                                _errorMessage = '';
+                              });
+                            },
+                            child: const Text(
+                              "Change new MPIN",
+                              style: TextStyle(
+                                color: primaryRed,
+                                fontSize: 13,
+                                fontWeight: FontWeight.w600,
+                              ),
+                            ),
+                          ),
+                        ],
 
                         const SizedBox(height: 24),
 
@@ -1798,8 +1852,9 @@ class _CreateMpinScreenState extends State<CreateMpinScreen> {
           },
         ),
       ),
-    );
-  }
+    ),
+  );
+}
 
   Widget _buildKeypad() {
     return Center(

@@ -28,7 +28,7 @@ class RealisticWalletWidget extends StatefulWidget {
 }
 
 class _RealisticWalletWidgetState extends State<RealisticWalletWidget>
-    with SingleTickerProviderStateMixin {
+    with SingleTickerProviderStateMixin { 
   late AnimationController _animController;
   late Animation<double> _slideAnimation;
 
@@ -221,7 +221,9 @@ class _RealisticWalletWidgetState extends State<RealisticWalletWidget>
       behavior: HitTestBehavior.translucent,
       child: LayoutBuilder(
         builder: (context, constraints) {
-          final double availableWidth = constraints.maxWidth;
+          final double availableWidth = constraints.maxWidth > 440.0
+              ? 440.0
+              : constraints.maxWidth;
           final double cardHeight = (availableWidth - 100) / (90.60 / 60.98);
           final double walletContainerHeight = cardHeight + 85.0 + 45.0;
 
@@ -229,13 +231,15 @@ class _RealisticWalletWidgetState extends State<RealisticWalletWidget>
             final cards = widget.controller.cards.toList();
             if (cards.isEmpty) {
               if (widget.controller.isError.value) {
-                return WalletCardsAndBalanceSkeleton(
-                  availableWidth: availableWidth,
-                  cardHeight: cardHeight,
-                  containerHeight: walletContainerHeight,
-                  isError: true,
-                  onRetry: () =>
-                      widget.controller.fetchCardsFromApi(isRetry: true),
+                return Center(
+                  child: WalletCardsAndBalanceSkeleton(
+                    availableWidth: availableWidth,
+                    cardHeight: cardHeight,
+                    containerHeight: walletContainerHeight,
+                    isError: true,
+                    onRetry: () =>
+                        widget.controller.fetchCardsFromApi(isRetry: true),
+                  ),
                 );
               }
               if (widget.controller.isLoading.value ||
@@ -243,11 +247,13 @@ class _RealisticWalletWidgetState extends State<RealisticWalletWidget>
                       Get.find<DashboardscreenController>()
                           .isDashboardLoading
                           .value)) {
-                return WalletCardsAndBalanceSkeleton(
-                  availableWidth: availableWidth,
-                  cardHeight: cardHeight,
-                  containerHeight: walletContainerHeight,
-                  isError: false,
+                return Center(
+                  child: WalletCardsAndBalanceSkeleton(
+                    availableWidth: availableWidth,
+                    cardHeight: cardHeight,
+                    containerHeight: walletContainerHeight,
+                    isError: false,
+                  ),
                 );
               }
               return const SizedBox.shrink();
@@ -256,36 +262,42 @@ class _RealisticWalletWidgetState extends State<RealisticWalletWidget>
             final int safeIndex = _currentIndex.clamp(0, cards.length - 1);
             final int safePrevIndex = _previousIndex.clamp(0, cards.length - 1);
 
-            return GestureDetector(
-              onVerticalDragEnd: _handleVerticalDragEnd,
-
-              behavior: HitTestBehavior.opaque,
+            return Center(
               child: SizedBox(
                 height: walletContainerHeight,
                 width: availableWidth,
-                child: AnimatedBuilder(
-                  animation: _animController,
-                  builder: (context, child) {
-                    final List<Widget> stackLayers = [];
+                child: GestureDetector(
+                  onVerticalDragEnd: _handleVerticalDragEnd,
+                  behavior: HitTestBehavior.opaque,
+                  child: AnimatedBuilder(
+                    animation: _animController,
+                    builder: (context, child) {
+                      final List<Widget> stackLayers = [];
 
-                    // 1. BACK LAYER: Tucked inactive cards (placed behind pocket)
-                    for (int i = 0; i < cards.length; i++) {
-                      if (i != safeIndex && i != safePrevIndex) {
+                      // 1. BACK LAYER: Tucked inactive cards (placed behind pocket)
+                      for (int i = 0; i < cards.length; i++) {
+                        if (i != safeIndex && i != safePrevIndex) {
+                          stackLayers.add(
+                            _buildTuckedCard(
+                              i,
+                              cards[i],
+                              cards.length,
+                              availableWidth,
+                            ),
+                          );
+                        }
+                      }
+
+                      // 2. RETRACTING CARD: The card transitioning back into the wallet
+                      if (safePrevIndex != safeIndex) {
                         stackLayers.add(
-                          _buildTuckedCard(i, cards[i], cards.length),
+                          _buildRetractingCard(
+                            safePrevIndex,
+                            cards[safePrevIndex],
+                            availableWidth,
+                          ),
                         );
                       }
-                    }
-
-                    // 2. RETRACTING CARD: The card transitioning back into the wallet
-                    if (safePrevIndex != safeIndex) {
-                      stackLayers.add(
-                        _buildRetractingCard(
-                          safePrevIndex,
-                          cards[safePrevIndex],
-                        ),
-                      );
-                    }
 
                     stackLayers.add(
                       Positioned(
@@ -465,35 +477,39 @@ class _RealisticWalletWidgetState extends State<RealisticWalletWidget>
                   },
                 ),
               ),
-            );
-          });
-        },
-      ),
-    );
-  }
+            ),
+          );
+        });
+      },
+    ),
+  );
+}
 
-  Widget _buildTuckedCard(int index, WalletCardModel card, int totalCards) {
-    final double screenWidth = MediaQuery.of(context).size.width;
-
-    final double maxVisibleStack = screenWidth * 0.42;
+  Widget _buildTuckedCard(
+    int index,
+    WalletCardModel card,
+    int totalCards,
+    double walletWidth,
+  ) {
+    final double maxVisibleStack = walletWidth * 0.42;
 
     final double stackSpacing = totalCards <= 1
         ? 0
         : (maxVisibleStack / (totalCards - 1)).clamp(
-            screenWidth * 0.025,
-            screenWidth * 0.043,
+            walletWidth * 0.025,
+            walletWidth * 0.043,
           );
 
-    final double topOffset = (screenWidth * 0.005) + (index * stackSpacing);
+    final double topOffset = (walletWidth * 0.005) + (index * stackSpacing);
 
     final double scale = totalCards <= 1
         ? 1.0
         : (1.0 - (index * 0.012)).clamp(0.88, 1.0);
 
     final double horizontalPadding =
-        (screenWidth * 0.085 - (index * screenWidth * 0.007)).clamp(
-          screenWidth * 0.045,
-          screenWidth * 0.085,
+        (walletWidth * 0.085 - (index * walletWidth * 0.007)).clamp(
+          walletWidth * 0.045,
+          walletWidth * 0.085,
         );
 
     return Positioned(
@@ -521,19 +537,22 @@ class _RealisticWalletWidgetState extends State<RealisticWalletWidget>
   }
 
   // Card sliding BACK into wallet slot
-  Widget _buildRetractingCard(int index, WalletCardModel card) {
+  Widget _buildRetractingCard(
+    int index,
+    WalletCardModel card,
+    double walletWidth,
+  ) {
     final double progress = _slideAnimation.value;
-    final double screenWidth = MediaQuery.of(context).size.width;
     final int totalCards = widget.controller.cards.length;
-    final double maxVisibleStack = screenWidth * 0.42;
+    final double maxVisibleStack = walletWidth * 0.42;
     final double stackSpacing = totalCards <= 1
         ? 0
         : (maxVisibleStack / (totalCards - 1)).clamp(
-            screenWidth * 0.025,
-            screenWidth * 0.055,
+            walletWidth * 0.025,
+            walletWidth * 0.055,
           );
     final double targetTuckedTop =
-        (screenWidth * 0.05) + (index * stackSpacing);
+        (walletWidth * 0.05) + (index * stackSpacing);
     final double topOffset = progress * targetTuckedTop;
     final double initialScale = 0.92 - (index * 0.03);
     final double scale = 1.0 - (progress * (1.0 - initialScale));

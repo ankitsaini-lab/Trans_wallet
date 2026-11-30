@@ -16,12 +16,9 @@ class CreateaccountController extends GetxController {
   var lastName = ''.obs;
   var gender = ''.obs;
   var dob = ''.obs;
-
   var hasCode = true.obs;
-
   var kitNumber = ''.obs;
   var cardNumber = ''.obs;
-
   var email = ''.obs;
   var address1 = ''.obs;
   var address2 = ''.obs;
@@ -29,14 +26,12 @@ class CreateaccountController extends GetxController {
   var city = ''.obs;
   var state = ''.obs;
   var country = 'India'.obs;
-
   final firstNameController = TextEditingController();
   final midNameController = TextEditingController();
   final lastNameController = TextEditingController();
   final emailController = TextEditingController();
   final kitNumberController = TextEditingController();
   final cardNumberController = TextEditingController();
-
   final address1Controller = TextEditingController();
   final address2Controller = TextEditingController();
   final pincodeController = TextEditingController();
@@ -144,7 +139,7 @@ class CreateaccountController extends GetxController {
           cityError.value = '';
         }
       } else {
-        pincodeError.value = "Invalid pincode or details not found";
+        pincodeError.value = "Invalid pincode";
       }
     } catch (e) {
       pincodeError.value = "Failed to fetch pincode details";
@@ -200,7 +195,6 @@ class CreateaccountController extends GetxController {
                 child: Stack(
                   alignment: Alignment.center,
                   children: [
-                    // Background connecting line (grey)
                     Positioned(
                       left: 14,
                       right: 14,
@@ -209,7 +203,7 @@ class CreateaccountController extends GetxController {
                         color: Colors.grey.shade200,
                       ),
                     ),
-                    // Active connecting line (red)
+
                     Positioned(
                       left: 14,
                       right: 14,
@@ -257,7 +251,7 @@ class CreateaccountController extends GetxController {
                         ),
                       ),
                     ),
-                    // Step 2 Circle
+
                     Positioned(
                       right: 0,
                       child: Container(
@@ -355,8 +349,8 @@ class CreateaccountController extends GetxController {
     firstNameError.value = firstName.value.isEmpty
         ? "First Name is required"
         : "";
-    middleNameError.value = ""; // Middle Name is optional
-    lastNameError.value = ""; // Last Name is optional
+    middleNameError.value = "";
+    lastNameError.value = "";
 
     emailError.value = email.value.isEmpty
         ? "Email is required"
@@ -747,7 +741,7 @@ class CreateaccountController extends GetxController {
               GestureDetector(
                 onTap: () async {
                   FocusManager.instance.primaryFocus?.unfocus();
-                  // Parse existing DOB value to pre-populate the picker.
+
                   DateTime? initial;
                   if (dob.value.isNotEmpty) {
                     final parts = dob.value.split('/');
@@ -921,7 +915,6 @@ class CreateaccountController extends GetxController {
 
         height30,
 
-        // Next Step Button
         GestureDetector(
           onTap: nextStep,
           child: Container(

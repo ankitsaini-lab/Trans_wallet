@@ -1072,7 +1072,7 @@ class ApiService extends GetConnect {
 
   Future<Map<String, dynamic>?> _executeFetchUserProfile() async {
     try {
-      developer.log('[API User Profile] Request: GET /api/v1/users/me');
+      // developer.log('[API User Profile] Request: GET /api/v1/users/me');
       final response = await getRequest<Map<String, dynamic>>(
         '/api/v1/users/me',
       );
@@ -1234,11 +1234,23 @@ class ApiService extends GetConnect {
           box.write('min_kyc_completed', minKycCompleted);
           box.write('is_min_kyc_completed', minKycCompleted);
           box.write('kyc_status', kycStatus);
-          if (data['hasMpin'] == true ||
-              data['isMpinSet'] == true ||
-              data['mpinSet'] == true) {
-            box.write('has_mpin', true);
-            box.write('mpin_set', true);
+          // Synchronize MPIN status from profile data: mpinSet
+          final bool isMpinConfigured =
+              data['mpinSet'] == true ||
+              data['hasMpin'] == true ||
+              data['isMpinSet'] == true;
+          box.write('has_mpin', isMpinConfigured);
+          box.write('mpin_set', isMpinConfigured);
+          box.write('is_mpin_set', isMpinConfigured);
+          if (!isMpinConfigured) {
+            box.remove('saved_mpin');
+            box.remove('remembered_mpin');
+            box.write('app_lock_enabled', false);
+            box.write('app_lock_disabled', true);
+            if (Get.isRegistered<AppLockService>()) {
+              AppLockService.to.unlock();
+              AppLockService.to.clearColdStart();
+            }
           }
 
           if (data['address'] != null && data['address'] is Map) {
@@ -2656,10 +2668,6 @@ class ApiService extends GetConnect {
     }
   }
 
-  /// Verifies MPIN against the live backend API /api/v1/auth/mpin/login.
-  /// Automatically resolves registered phone number if not supplied.
-  /// On successful verification, updates auth tokens, saves MPIN and returns success.
-  /// Helper to dynamically extract user-facing message from any API response body
   static String extractApiMessage(dynamic body, {String fallback = ''}) {
     if (body == null) return fallback;
 
@@ -2729,6 +2737,14 @@ class ApiService extends GetConnect {
     return fallback;
   }
 
+  /// Helper to check whether MPIN is set up for the active user
+  bool get isMpinSet {
+    final box = GetStorage();
+    return (box.read<bool>('mpin_set') == true) ||
+        (box.read<bool>('has_mpin') == true) ||
+        (box.read<bool>('is_mpin_set') == true);
+  }
+
   Future<MpinVerifyResponse> verifyMpin(
     String mpin, {
     String? mobileNumber,
@@ -2738,6 +2754,13 @@ class ApiService extends GetConnect {
       return const MpinVerifyResponse(
         isSuccess: false,
         message: 'Please enter a valid 4-digit MPIN.',
+      );
+    }
+
+    if (!isMpinSet) {
+      return const MpinVerifyResponse(
+        isSuccess: false,
+        message: 'MPIN has not been set up yet. Please set up your MPIN first.',
       );
     }
 

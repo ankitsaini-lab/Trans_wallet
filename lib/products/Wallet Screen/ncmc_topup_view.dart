@@ -13,6 +13,7 @@ import 'package:transwallet/widgets/app_snackbar.dart';
 import 'package:transwallet/widgets/constsize.dart';
 import 'package:transwallet/widgets/custom_numeric_keypad.dart';
 import 'package:transwallet/widgets/custombutton.dart';
+import 'package:transwallet/widgets/setup_mpin_dialog.dart';
 
 class NcmcTopupView extends StatefulWidget {
   const NcmcTopupView({super.key});
@@ -149,6 +150,10 @@ class _NcmcTopupViewState extends State<NcmcTopupView> {
 
   void _proceedToMpin() {
     if (!canProceed) return;
+    if (!isUserMpinConfigured) {
+      showSetupMpinPrompt(action: "top up your NCMC card");
+      return;
+    }
     HapticFeedback.mediumImpact();
     setState(() {
       _currentStep = 1;

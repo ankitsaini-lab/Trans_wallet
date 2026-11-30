@@ -8,6 +8,7 @@ import 'package:get_storage/get_storage.dart';
 import 'package:transwallet/products/Recharge%20and%20Bills/theme.dart';
 import 'package:transwallet/services/api_service.dart';
 import 'package:transwallet/services/sms_user_consent_service.dart';
+import 'package:transwallet/widgets/app_bar_back_button.dart';
 import 'package:transwallet/widgets/app_snackbar.dart';
 import 'package:transwallet/widgets/constsize.dart';
 import 'package:transwallet/widgets/custom_numeric_keypad.dart';
@@ -689,10 +690,7 @@ class _ForgotPinViewState extends State<ForgotPinView> {
     final initial = (_selectedDob != null && !_selectedDob!.isAfter(maxAllowed))
         ? _selectedDob
         : maxAllowed;
-    final picked = await showDobPicker(
-      context,
-      initialDate: initial,
-    );
+    final picked = await showDobPicker(context, initialDate: initial);
     if (picked != null) {
       if (isUnderAge(picked)) {
         setState(() {
@@ -787,14 +785,7 @@ class _ForgotPinViewState extends State<ForgotPinView> {
           ),
           elevation: 0,
           leadingWidth: context.responsive(60),
-          leading: IconButton(
-            icon: const Icon(
-              Icons.arrow_back_ios_new_rounded,
-              size: 20,
-              color: Colors.black,
-            ),
-            onPressed: _handleBackNavigation,
-          ),
+          leading: const AppBarBackButton(),
           title: const Text(
             "Forgot MPIN",
             style: TextStyle(
@@ -806,6 +797,7 @@ class _ForgotPinViewState extends State<ForgotPinView> {
           ),
           centerTitle: true,
         ),
+
         body: GestureDetector(
           behavior: HitTestBehavior.opaque,
           onTap: () => FocusScope.of(context).unfocus(),
@@ -1347,7 +1339,6 @@ class _ForgotPinViewState extends State<ForgotPinView> {
                   color: _textColor,
                 ),
               ),
-               
             ],
           ),
           const SizedBox(height: 8),

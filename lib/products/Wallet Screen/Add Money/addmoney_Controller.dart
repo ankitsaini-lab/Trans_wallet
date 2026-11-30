@@ -60,6 +60,7 @@ class AddmoneyController extends GetxController
   /// Whether the user can proceed with adding money
   bool get canProceed =>
       amount > 0 &&
+      amount.toInt().toString().length <= 6 &&
       !isLimitReached &&
       !isAmountExceedingLimit &&
       !isProcessing.value &&
@@ -277,10 +278,13 @@ class AddmoneyController extends GetxController
 
       if (enteredAmount.value == '0') {
         enteredAmount.value = value;
-      } else if (enteredAmount.value.length < 9) {
+      } else {
         if (enteredAmount.value.contains('.')) {
           final parts = enteredAmount.value.split('.');
           if (parts.length > 1 && parts[1].length >= 2) return;
+        } else {
+          // Limit to at most 6 digits
+          if (enteredAmount.value.length >= 6) return;
         }
         enteredAmount.value += value;
       }
@@ -323,6 +327,10 @@ class AddmoneyController extends GetxController
   void setExactAmount(String val) {
     final double? parsed = double.tryParse(val.replaceAll(',', '').trim());
     if (parsed != null && parsed > 0) {
+      if (parsed.toInt().toString().length > 6) {
+        AppSnackbar.error("Amount cannot exceed 6 digits.");
+        return;
+      }
       if (parsed > maxAddableAmount) {
         final allowedStr = formatCurrency(maxAddableAmount);
         AppSnackbar.error(
@@ -886,6 +894,11 @@ class AddmoneyController extends GetxController
       return;
     }
 
+    if (amount.toInt().toString().length > 6) {
+      AppSnackbar.error("Amount cannot exceed 6 digits.");
+      return;
+    }
+
     if (isLimitReached || isAmountExceedingLimit) {
       final allowedStr = formatCurrency(maxAddableAmount);
       AppSnackbar.error(
@@ -1113,6 +1126,11 @@ class AddmoneyController extends GetxController
 
     if (amount <= 0) {
       AppSnackbar.error("Please enter a valid amount");
+      return;
+    }
+
+    if (amount.toInt().toString().length > 6) {
+      AppSnackbar.error("Amount cannot exceed 6 digits.");
       return;
     }
 

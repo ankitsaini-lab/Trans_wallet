@@ -9,6 +9,7 @@ import 'package:transwallet/widgets/app_snackbar.dart';
 import 'package:transwallet/widgets/constsize.dart';
 import 'package:transwallet/widgets/custombutton.dart';
 import 'package:transwallet/utilities/getStorage.dart';
+import 'package:transwallet/widgets/setup_mpin_dialog.dart';
 
 class SendmoneyprocessController extends GetxController {
   static const double minTransferAmount = 0.0;
@@ -137,6 +138,10 @@ class SendmoneyprocessController extends GetxController {
         : enteredAmount.value;
     if (integerPart.replaceAll(RegExp(r'\D'), '').length > 6) {
       AppSnackbar.error("Amount cannot exceed 6 digits");
+      return;
+    }
+    if (!isUserMpinConfigured) {
+      showSetupMpinPrompt(action: "send money");
       return;
     }
     FocusManager.instance.primaryFocus?.unfocus();

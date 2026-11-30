@@ -76,6 +76,7 @@ class DashboardscreenController extends GetxController {
   final RxBool isKycUnderReview = false.obs;
   final RxBool isPermanentlyBlocked = false.obs;
   final RxBool isCardFrozenObs = false.obs;
+  final RxBool isMpinSet = true.obs;
 
   /// Clears in-memory dashboard observables to prevent cross-account data leakage
   void clearAllDashboardState() {
@@ -88,6 +89,7 @@ class DashboardscreenController extends GetxController {
     isKycUnderReview.value = false;
     isPermanentlyBlocked.value = false;
     isCardFrozenObs.value = false;
+    isMpinSet.value = true;
     totalIncome.value = 0.0;
     totalExpenses.value = 0.0;
     totalSavings.value = 0.0;
@@ -608,6 +610,10 @@ class DashboardscreenController extends GetxController {
         rawStatus == 'approved';
     isFullKycCompleted.value = completed;
     isKycUnderReview.value = false;
+    final bool mpinConfigured = (box.read<bool>('mpin_set') == true) ||
+        (box.read<bool>('has_mpin') == true) ||
+        (box.read<bool>('is_mpin_set') == true);
+    isMpinSet.value = mpinConfigured;
     checkCardBlockedStatus();
   }
 
@@ -1316,7 +1322,7 @@ class DashboardscreenController extends GetxController {
   void _checkColdStartAppLock() {
     if (Get.isRegistered<AppLockService>()) {
       final lockService = AppLockService.to;
-      if (lockService.canAppLock) {
+      if (lockService.canAppLock && lockService.hasMpin) {
         if (!lockService.isLocked.value && lockService.isColdStart) {
           developer.log(
             '[Dashboard] Enforcing cold start lock on dashboard entry.',

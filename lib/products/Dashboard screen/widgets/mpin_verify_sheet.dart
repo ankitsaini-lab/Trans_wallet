@@ -7,6 +7,7 @@ import 'package:transwallet/products/Dashboard%20screen/widgets/pressable_scale.
 import 'package:transwallet/services/app_lock_service.dart';
 import 'package:transwallet/services/api_service.dart';
 import 'package:transwallet/widgets/custom_numeric_keypad.dart';
+import 'package:transwallet/widgets/setup_mpin_dialog.dart';
 
 class MpinVerifySheet extends StatefulWidget {
   final VoidCallback onSuccess;
@@ -26,6 +27,11 @@ class MpinVerifySheet extends StatefulWidget {
     String title = "Enter MPIN for Confirmation",
     String subtitle = "Enter your 4-digit MPIN for confirmation",
   }) async {
+    if (!isUserMpinConfigured) {
+      showSetupMpinPrompt(action: title);
+      return false;
+    }
+
     final result = await Get.bottomSheet<bool>(
       MpinVerifySheet(
         title: title,
@@ -48,6 +54,19 @@ class _MpinVerifySheetState extends State<MpinVerifySheet> {
   bool _isVerifying = false;
   bool _hasError = false;
   String _errorMessage = "";
+
+  @override
+  void initState() {
+    super.initState();
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (!isUserMpinConfigured) {
+        if (Navigator.of(context).canPop()) {
+          Navigator.of(context).pop(false);
+        }
+        showSetupMpinPrompt(action: widget.title);
+      }
+    });
+  }
 
   void _keypadPress(String value) {
     if (_isVerifying) return;
