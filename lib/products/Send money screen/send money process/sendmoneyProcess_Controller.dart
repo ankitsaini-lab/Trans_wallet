@@ -109,8 +109,8 @@ class SendmoneyprocessController extends GetxController {
         box.read('is_card_blocked') == true ||
         box.read('is_frozen') == true) {
       AppSnackbar.error(
-        "Your card is currently frozen. Transfers are disabled while the card is frozen.",
-        title: "Card Frozen",
+        "Your card is currently LOCKED. Transfers are disabled while the card is LOCKED.",
+        title: "Card LOCKED",
       );
       return;
     }
@@ -350,7 +350,7 @@ class _PaymentafterSuccessScreenState extends State<PaymentafterSuccessScreen>
 
     final args = Get.arguments is Map ? (Get.arguments as Map) : null;
     final now = DateTime.now();
-    formattedDateTime = DateFormat('dd MMM yyyy • hh:mm a').format(now);
+    formattedDateTime = DateFormat('dd MMM yyyy • hh:mm:ss a').format(now);
 
     final explicitRef =
         args?['referenceId'] ??
@@ -749,7 +749,7 @@ class PaymentDetailsScreen extends StatelessWidget {
         dateTime ??
         args?['dateTime']?.toString() ??
         args?['formattedDateTime']?.toString() ??
-        DateFormat('dd MMM yyyy • hh:mm a').format(DateTime.now());
+        DateFormat('dd MMM yyyy • hh:mm:ss a').format(DateTime.now());
 
     final bool resolvedIsCredit = isCredit || (args?['isCredit'] == true);
     final String displayTitle =

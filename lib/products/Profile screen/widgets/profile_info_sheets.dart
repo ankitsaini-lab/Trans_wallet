@@ -59,7 +59,7 @@ class _FaqBottomSheetContent extends StatelessWidget {
     {
       "q": "How do I activate or manage my card?",
       "a":
-          "You can manage your card from the 'Manage Card' section on your Dashboard. From there, you can view card details, set domestic/international limits, freeze or unfreeze your card, and set or reset your ATM PIN.",
+          "You can manage your card from the 'Manage Card' section on your Dashboard. From there, you can view card details, set domestic/international limits, lock or unlock your card, and set or reset your ATM PIN.",
     },
     {
       "q": "How do I complete my KYC verification?",

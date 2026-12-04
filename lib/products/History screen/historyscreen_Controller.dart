@@ -1,17 +1,37 @@
+import 'dart:convert';
 import 'dart:developer';
 import 'package:get/get.dart';
 import 'package:flutter/material.dart';
-
 import 'package:transwallet/services/api_service.dart';
-
+import 'package:transwallet/services/file_download_service.dart';
+import 'package:transwallet/utilities/csv_to_xlsx.dart';
 import 'package:transwallet/utilities/string_extensions.dart';
 import 'package:transwallet/products/Recharge%20and%20Bills/theme.dart';
+import 'package:transwallet/widgets/app_snackbar.dart';
+
+enum StatementPeriodPreset {
+  currentMonth('Current Month'),
+  lastMonth('Last Month'),
+  last1Month('Last 1 Month'),
+  last3Months('Last 3 Months');
+
+  final String label;
+  const StatementPeriodPreset(this.label);
+}
 
 class HistoryscreenController extends GetxController {
   var transactions = <Map<String, dynamic>>[].obs;
   var isLoading = false.obs;
   var isLoadingMore = false.obs;
   var hasMore = false.obs;
+  var isDownloadingStatement = false.obs;
+  var statementSuccessMessage = ''.obs;
+  var activeTab =
+      0.obs; // 0 = Statement (list), 1 = Get Statement (CSV download)
+
+  static const int maxStatementDays = 92;
+  late final Rx<DateTime> statementFromDate = defaultFromDate.obs;
+  late final Rx<DateTime> statementToDate = defaultToDate.obs;
 
   int currentPage = 0;
   static const int pageSize = 20;
@@ -23,13 +43,16 @@ class HistoryscreenController extends GetxController {
   var isSearchActive = false.obs;
   var isFilterActive = true.obs;
 
-  static DateTime _getOneMonthAgo(DateTime date) {
-    final year = date.month == 1 ? date.year - 1 : date.year;
-    final month = date.month == 1 ? 12 : date.month - 1;
+  static DateTime _subtractMonths(DateTime date, int months) {
+    final totalMonths = date.year * 12 + (date.month - 1) - months;
+    final year = totalMonths ~/ 12;
+    final month = (totalMonths % 12) + 1;
     final daysInMonth = DateTime(year, month + 1, 0).day;
     final day = date.day > daysInMonth ? daysInMonth : date.day;
     return DateTime(year, month, day);
   }
+
+  static DateTime _getOneMonthAgo(DateTime date) => _subtractMonths(date, 1);
 
   static DateTime get defaultToDate {
     final now = DateTime.now();
@@ -231,21 +254,12 @@ class HistoryscreenController extends GetxController {
         item['date'];
     final DateTime rawDate = _parseDateTime(timeRaw);
 
-    String name = "Transaction";
-    if (item['otherPartyName'] != null &&
-        item['otherPartyName'] is String &&
-        (item['otherPartyName'] as String).isNotEmpty) {
-      name = item['otherPartyName'];
-    } else if (item['description'] != null &&
-        item['description'] is String &&
-        (item['description'] as String).isNotEmpty) {
-      name = item['description'];
-    } else if (item['yourWallet'] != null &&
-        item['yourWallet'].toString().isNotEmpty) {
-      name = "${item['yourWallet']} Wallet";
-    } else if (item['transactionType'] != null) {
-      name = item['transactionType'].toString();
-    }
+    final String displayName = formatTransactionTitle(
+      transactionType: item['transactionType'],
+      yourWallet: item['yourWallet'],
+      otherPartyName: item['otherPartyName'],
+      description: item['description'],
+    );
 
     final amount = (item['amount'] is num)
         ? (item['amount'] as num).toDouble()
@@ -260,12 +274,15 @@ class HistoryscreenController extends GetxController {
                 '')
             .toString();
 
-    final String desc =
-        (item['description'] ?? item['narration'] ?? item['remarks'] ?? name)
-            .toString();
+    final String desc = formatTransactionDescription(
+      item['description'] ??
+          item['narration'] ??
+          item['remarks'] ??
+          displayName,
+    );
 
     return {
-      "name": name.safeUtf16(),
+      "name": displayName,
       "date": _formatDate(rawDate).safeUtf16(),
       "rawDate": rawDate,
       "amount": amount,
@@ -573,6 +590,235 @@ class HistoryscreenController extends GetxController {
         : (localDt.hour == 0 ? 12 : localDt.hour);
     final ampm = localDt.hour >= 12 ? 'PM' : 'AM';
     final minute = localDt.minute.toString().padLeft(2, '0');
-    return '${localDt.day} $month • ${hour.toString().padLeft(2, '0')}:$minute $ampm';
+    final second = localDt.second.toString().padLeft(2, '0');
+    return '${localDt.day} $month • ${hour.toString().padLeft(2, '0')}:$minute:$second $ampm';
+  }
+
+  int get statementSelectedDaysCount =>
+      statementToDate.value.difference(statementFromDate.value).inDays + 1;
+
+  DateTimeRange getStatementPresetRange(StatementPeriodPreset preset) {
+    final today = defaultToDate;
+    switch (preset) {
+      case StatementPeriodPreset.currentMonth:
+        return DateTimeRange(
+          start: DateTime(today.year, today.month, 1),
+          end: today,
+        );
+      case StatementPeriodPreset.lastMonth:
+        final prevMonthEnd = DateTime(today.year, today.month, 0);
+        final prevMonthStart = DateTime(
+          prevMonthEnd.year,
+          prevMonthEnd.month,
+          1,
+        );
+        return DateTimeRange(start: prevMonthStart, end: prevMonthEnd);
+      case StatementPeriodPreset.last1Month:
+        return DateTimeRange(start: _subtractMonths(today, 1), end: today);
+      case StatementPeriodPreset.last3Months:
+        final threeMonthsAgo = _subtractMonths(today, 3);
+        final minAllowed = today.subtract(
+          const Duration(days: maxStatementDays - 1),
+        );
+        return DateTimeRange(
+          start: threeMonthsAgo.isBefore(minAllowed)
+              ? minAllowed
+              : threeMonthsAgo,
+          end: today,
+        );
+    }
+  }
+
+  bool isStatementPresetSelected(StatementPeriodPreset preset) {
+    final range = getStatementPresetRange(preset);
+    return statementFromDate.value == range.start &&
+        statementToDate.value == range.end;
+  }
+
+  void applyStatementPreset(StatementPeriodPreset preset) {
+    final range = getStatementPresetRange(preset);
+    statementFromDate.value = range.start;
+    statementToDate.value = range.end;
+    statementSuccessMessage.value = '';
+  }
+
+  void applyStatementPresetDays(int days) {
+    final today = defaultToDate;
+    final clampedDays = days.clamp(1, maxStatementDays);
+    statementToDate.value = today;
+    statementFromDate.value = today.subtract(Duration(days: clampedDays - 1));
+    statementSuccessMessage.value = '';
+  }
+
+  Future<void> pickStatementFromDate(BuildContext context) async {
+    final now = DateTime.now();
+    final today = DateTime(now.year, now.month, now.day);
+    final initial = statementFromDate.value.isAfter(today)
+        ? today
+        : statementFromDate.value;
+
+    final picked = await showDatePicker(
+      context: context,
+      initialDate: initial,
+      firstDate: DateTime(2020),
+      lastDate: today,
+      helpText: "SELECT STATEMENT FROM DATE",
+      builder: (context, child) {
+        return Theme(
+          data: Theme.of(context).copyWith(
+            colorScheme: const ColorScheme.light(
+              primary: primaryRed,
+              onPrimary: Colors.white,
+              surface: Colors.white,
+              onSurface: Color(0xFF111111),
+            ),
+          ),
+          child: child!,
+        );
+      },
+    );
+
+    if (picked != null) {
+      final normalizedFrom = DateTime(picked.year, picked.month, picked.day);
+      statementFromDate.value = normalizedFrom;
+      statementSuccessMessage.value = '';
+      if (statementToDate.value.isBefore(normalizedFrom)) {
+        statementToDate.value = normalizedFrom;
+      } else if (statementToDate.value.difference(normalizedFrom).inDays >
+          maxStatementDays - 1) {
+        final maxEnd = normalizedFrom.add(
+          const Duration(days: maxStatementDays - 1),
+        );
+        statementToDate.value = maxEnd.isAfter(today) ? today : maxEnd;
+        AppSnackbar.info(
+          'To date adjusted to stay within the $maxStatementDays-day limit.',
+        );
+      }
+    }
+  }
+
+  Future<void> pickStatementToDate(BuildContext context) async {
+    final now = DateTime.now();
+    final today = DateTime(now.year, now.month, now.day);
+    final maxAllowedEnd = statementFromDate.value.add(
+      const Duration(days: maxStatementDays - 1),
+    );
+    final lastAllowedDate = maxAllowedEnd.isAfter(today)
+        ? today
+        : maxAllowedEnd;
+    final initial = statementToDate.value.isAfter(lastAllowedDate)
+        ? lastAllowedDate
+        : (statementToDate.value.isBefore(statementFromDate.value)
+              ? statementFromDate.value
+              : statementToDate.value);
+
+    final picked = await showDatePicker(
+      context: context,
+      initialDate: initial,
+      firstDate: statementFromDate.value,
+      lastDate: lastAllowedDate,
+      helpText: "SELECT STATEMENT TO DATE (MAX 92 DAYS)",
+      builder: (context, child) {
+        return Theme(
+          data: Theme.of(context).copyWith(
+            colorScheme: const ColorScheme.light(
+              primary: primaryRed,
+              onPrimary: Colors.white,
+              surface: Colors.white,
+              onSurface: Color(0xFF111111),
+            ),
+          ),
+          child: child!,
+        );
+      },
+    );
+
+    if (picked != null) {
+      statementToDate.value = DateTime(picked.year, picked.month, picked.day);
+      statementSuccessMessage.value = '';
+    }
+  }
+
+  Future<void> downloadStatement() async {
+    if (isDownloadingStatement.value) return;
+
+    if (statementSelectedDaysCount > maxStatementDays) {
+      AppSnackbar.error(
+        'Maximum $maxStatementDays days allowed. Please select a shorter range.',
+      );
+      return;
+    }
+
+    isDownloadingStatement.value = true;
+    statementSuccessMessage.value = '';
+
+    final String fromStr = formatApiDate(statementFromDate.value);
+    final String toStr = formatApiDate(statementToDate.value);
+
+    try {
+      final result = await ApiService.to.downloadTransactionStatement(
+        fromDate: fromStr,
+        toDate: toStr,
+      );
+
+      if (!result.isSuccess) {
+        AppSnackbar.error(
+          result.errorMessage ?? 'Failed to download CSV statement.',
+        );
+        return;
+      }
+
+      final bytes = result.bytes;
+      if (bytes == null || bytes.isEmpty) {
+        AppSnackbar.error('Received empty statement file.');
+        return;
+      }
+
+      final defaultBaseName = 'statement-$fromStr-to-$toStr';
+      final rawName = (result.fileName ?? '').trim();
+      final String xlsxFileName;
+      if (rawName.isNotEmpty) {
+        final dotIdx = rawName.lastIndexOf('.');
+        final base = dotIdx > 0 ? rawName.substring(0, dotIdx) : rawName;
+        xlsxFileName = '$base.xlsx';
+      } else {
+        xlsxFileName = '$defaultBaseName.xlsx';
+      }
+
+      final csvText = utf8.decode(bytes);
+      final xlsxBytes = convertCsvToXlsxBytes(csvText);
+
+      final saveResult = await FileDownloadService.to.saveBytes(
+        bytes: xlsxBytes,
+        fileName: xlsxFileName,
+        mimeType:
+            'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',
+      );
+
+      if (saveResult.isCancelled) return;
+
+      if (!saveResult.isSuccess) {
+        AppSnackbar.error(
+          saveResult.errorMessage ?? 'Unable to save Excel statement.',
+        );
+        return;
+      }
+
+      final locationLabel = saveResult.displayLocation ?? xlsxFileName;
+      if (result.truncated) {
+        statementSuccessMessage.value = 'Statement downloaded';
+        AppSnackbar.warning(
+          'Downloaded $locationLabel (statement was truncated due to size limits).',
+        );
+      } else {
+        statementSuccessMessage.value = 'Statement downloaded successfully';
+        AppSnackbar.success('Downloaded $locationLabel');
+      }
+    } catch (e) {
+      log('[History Statement Download] Exception: $e');
+      AppSnackbar.error('Unable to download Excel statement.');
+    } finally {
+      isDownloadingStatement.value = false;
+    }
   }
 }

@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'package:flutter/foundation.dart';
 import 'package:get/get.dart';
 import 'package:get_storage/get_storage.dart';
@@ -70,8 +71,6 @@ class VkycController extends GetxController {
     debugPrint("✅ [VkycController] Processing VKYC success...");
 
     try {
-      await _vkycService.handleVkycSuccess();
-
       final box = GetStorage();
       box.write('pending_vkyc_success_dialog', true);
       box.write('is_kyc_completed', true);
@@ -79,23 +78,25 @@ class VkycController extends GetxController {
       box.write('kyc_status', 'completed');
       box.write('kyc_current_level', 'FULL');
 
-      // Fetch authoritative user profile & live KYC data from /api/v1/users/me
-      if (Get.isRegistered<ApiService>()) {
-        await ApiService.to.fetchUserProfile(force: true);
-      }
-
-      // Sync live dashboard controller in memory if available
-      if (Get.isRegistered<DashboardscreenController>()) {
-        final dashCtrl = Get.find<DashboardscreenController>();
-        dashCtrl.loadUserData();
-        dashCtrl.refreshDashboardData(force: true);
-      }
-
       if (Get.isRegistered<AppLockService>()) {
         AppLockService.to.finishExternalFlow(ExternalFlowType.vkyc);
       }
-      // Navigate to existing Dashboard route with success argument
+      // Navigate immediately to Dashboard; sync profile/status in background
       Get.offAllNamed('/dashboard', arguments: {'showVkycSuccess': true});
+
+      unawaited(() async {
+        try {
+          await _vkycService.handleVkycSuccess();
+          if (Get.isRegistered<ApiService>()) {
+            await ApiService.to.fetchUserProfile(force: true);
+          }
+          if (Get.isRegistered<DashboardscreenController>()) {
+            final dashCtrl = Get.find<DashboardscreenController>();
+            dashCtrl.loadUserData();
+            dashCtrl.refreshDashboardData(force: true);
+          }
+        } catch (_) {}
+      }());
     } catch (e) {
       errorMessage.value = "Failed to verify VKYC status: $e";
       AppSnackbar.error("VKYC verification failed");
@@ -121,47 +122,50 @@ class VkycController extends GetxController {
     debugPrint("⏳ [VkycController] Processing VKYC review in progress...");
 
     try {
-      await _vkycService.handleVkycUnderReview();
-
       if (applicationId != null && applicationId.isNotEmpty) {
         final box = GetStorage();
         box.write('vkyc_application_id', applicationId);
       }
 
-      // Fetch authoritative user profile & live KYC data from /api/v1/users/me
-      if (Get.isRegistered<ApiService>()) {
-        await ApiService.to.fetchUserProfile(force: true);
-      }
-
-      final box = GetStorage();
-      final rawStatus = box.read('kyc_status')?.toString().toLowerCase() ?? '';
-      final bool isCompleted =
-          box.read('is_kyc_completed') == true ||
-          box.read('full_kyc_completed') == true;
-
-      if (isCompleted) {
-        AppSnackbar.success(
-          "Full KYC Verified Successfully!",
-          title: "Approved",
-        );
-      } else if (rawStatus == 'under_review' || rawStatus == 'in_progress') {
-        AppSnackbar.info(
-          message ??
-              "Video KYC submitted successfully and is currently under review. This usually takes 24–48 hours.",
-          title: "Review In Progress",
-        );
-      } else {
-        AppSnackbar.info(
-          message ?? "KYC data synced from server.",
-          title: "KYC Status",
-        );
-      }
-
       if (Get.isRegistered<AppLockService>()) {
         AppLockService.to.finishExternalFlow(ExternalFlowType.vkyc);
       }
-      // Navigate back to Dashboard
+      // Navigate back to Dashboard immediately; sync review status in background
       Get.offAllNamed('/dashboard');
+
+      unawaited(() async {
+        try {
+          await _vkycService.handleVkycUnderReview();
+          if (Get.isRegistered<ApiService>()) {
+            await ApiService.to.fetchUserProfile(force: true);
+          }
+          final box = GetStorage();
+          final rawStatus =
+              box.read('kyc_status')?.toString().toLowerCase() ?? '';
+          final bool isCompleted =
+              box.read('is_kyc_completed') == true ||
+              box.read('full_kyc_completed') == true;
+
+          if (isCompleted) {
+            AppSnackbar.success(
+              "Full KYC Verified Successfully!",
+              title: "Approved",
+            );
+          } else if (rawStatus == 'under_review' ||
+              rawStatus == 'in_progress') {
+            AppSnackbar.info(
+              message ??
+                  "Video KYC submitted successfully and is currently under review. This usually takes 24–48 hours.",
+              title: "Review In Progress",
+            );
+          } else {
+            AppSnackbar.info(
+              message ?? "KYC data synced from server.",
+              title: "KYC Status",
+            );
+          }
+        } catch (_) {}
+      }());
     } catch (e) {
       errorMessage.value = "Failed to update VKYC status: $e";
       AppSnackbar.error("Failed to process VKYC status");

@@ -131,12 +131,16 @@ class CreateaccountView extends GetView<CreateaccountController> {
                                       color: Colors.black,
                                     ),
                                   ),
-                                  const SizedBox(height: 8),
-                                  const Text(
+                                  const SizedBox(height: 5),
+                                  Text(
                                     "Step into simpler payments",
+                                    // controller.step.value == 1
+                                    //     ? "Enter your Name as per PAN Card"
+                                    //     : "Enter your address as per Aadhaar Card",
                                     style: TextStyle(
                                       fontSize: 14,
-                                      color: Colors.grey,
+                                      color: Colors.black54,
+                                      fontWeight: FontWeight.w500,
                                     ),
                                   ),
                                   const SizedBox(height: 24),

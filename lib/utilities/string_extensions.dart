@@ -77,3 +77,67 @@ String formatUserName(dynamic name) {
   if (str.isEmpty) return "User";
   return str.toTitleCase().safeUtf16();
 }
+
+/// Returns true when [transactionType] is W2W and [yourWallet] is FF01 or GENERAL.
+bool isW2WGeneralNcmc({
+  dynamic transactionType,
+  dynamic yourWallet,
+}) {
+  final txType = transactionType?.toString().trim().toUpperCase() ?? '';
+  if (txType != 'W2W') return false;
+  final wallet = yourWallet?.toString().trim().toUpperCase() ?? '';
+  return wallet == 'FF01' || wallet == 'GENERAL';
+}
+
+/// Resolves and normalizes a transaction's display title/name from raw API fields.
+String formatTransactionTitle({
+  dynamic transactionType,
+  dynamic yourWallet,
+  dynamic otherPartyName,
+  dynamic description,
+  dynamic fallback,
+}) {
+  if (isW2WGeneralNcmc(
+    transactionType: transactionType,
+    yourWallet: yourWallet,
+  )) {
+    return 'General to NCMC';
+  }
+
+  if (otherPartyName is String && otherPartyName.trim().isNotEmpty) {
+    return formatTransactionDescription(otherPartyName);
+  }
+  if (description is String && description.trim().isNotEmpty) {
+    return formatTransactionDescription(description);
+  }
+  if (yourWallet != null && yourWallet.toString().trim().isNotEmpty) {
+    return formatTransactionDescription(
+      "${yourWallet.toString().trim()} Wallet",
+    );
+  }
+  if (transactionType != null && transactionType.toString().trim().isNotEmpty) {
+    return formatTransactionDescription(transactionType);
+  }
+  return formatTransactionDescription(fallback ?? 'Transaction');
+}
+
+/// Normalizes transaction descriptions/names from backend responses for clarity.
+/// Converts "General FF01 – General" / "GENERAL-FF01" variants to "General to NCMC".
+String formatTransactionDescription(dynamic raw) {
+  if (raw == null) return '';
+  final text = raw.toString().trim().safeUtf16();
+  if (text.isEmpty) return '';
+
+  final normalized = text.replaceAll(
+    RegExp(
+      r'general[\s\-\u2013\u2014]+ff01\s*[\-\u2013\u2014]\s*general',
+      caseSensitive: false,
+    ),
+    'General to NCMC',
+  );
+
+  return normalized.replaceAll(
+    RegExp(r'\bgeneral[\s\-\u2013\u2014]+ff01\b', caseSensitive: false),
+    'General to NCMC',
+  );
+}

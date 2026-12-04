@@ -45,60 +45,54 @@ class SendmoneyController extends GetxController {
   void checkCardStatus() {
     final box = GetStorage();
 
-    // 1. Direct explicit flags in storage
-    if (box.read('is_permanently_blocked') == true ||
-        box.read('is_card_permanently_blocked') == true) {
-      isCardPermanentlyBlocked.value = true;
-    } else {
-      isCardPermanentlyBlocked.value = false;
-    }
-
-    bool frozen = false;
-    if (box.read('is_blocked') == true ||
-        box.read('is_card_blocked') == true ||
-        box.read('is_frozen') == true) {
-      frozen = true;
-    }
-
-    // 2. Dashboard controller status
+    // 1. Live Dashboard / WalletCard status takes priority over stale storage flags
     if (Get.isRegistered<DashboardscreenController>()) {
       final dashCtrl = Get.find<DashboardscreenController>();
-      if (dashCtrl.isCardFrozen) frozen = true;
-      if (dashCtrl.isCardPermanentlyBlocked) {
-        isCardPermanentlyBlocked.value = true;
-      }
-    } else if (Get.isRegistered<WalletCardController>()) {
+      dashCtrl.checkCardBlockedStatus();
+      isCardPermanentlyBlocked.value = dashCtrl.isCardPermanentlyBlocked;
+      isCardFrozen.value = dashCtrl.isCardFrozen;
+      return;
+    }
+
+    if (Get.isRegistered<WalletCardController>()) {
       final wcc = Get.find<WalletCardController>();
-      if (wcc.cards.any((c) => c.isBlocked && !c.isPermanentlyBlocked)) {
-        frozen = true;
-      }
-      if (wcc.cards.any((c) => c.isPermanentlyBlocked)) {
-        isCardPermanentlyBlocked.value = true;
+      if (wcc.cards.isNotEmpty) {
+        final idx = wcc.selectedIndex.value.clamp(0, wcc.cards.length - 1);
+        final activeCard = wcc.cards[idx];
+        isCardPermanentlyBlocked.value = activeCard.isPermanentlyBlocked;
+        isCardFrozen.value =
+            activeCard.isBlocked && !activeCard.isPermanentlyBlocked;
+        return;
       }
     }
 
-    // 3. Check user_cards
+    // 2. Check user_cards primary card
     final storedCards = box.read('user_cards');
     if (storedCards is List && storedCards.isNotEmpty) {
-      for (var c in storedCards) {
-        if (c is Map) {
-          final rawStatus = c['status']?.toString().toUpperCase() ?? '';
-          final bool isPerm = rawStatus == 'BLOCKED' ||
-              rawStatus == 'PERMANENT_BLOCK' ||
-              rawStatus == 'PERMANENTLY_BLOCKED' ||
-              c['isPermanentlyBlocked'] == true;
-          if (isPerm) {
-            isCardPermanentlyBlocked.value = true;
-          } else if (rawStatus == 'LOCKED' ||
-              rawStatus == 'FROZEN' ||
-              c['isBlocked'] == true) {
-            frozen = true;
-          }
-        }
+      final first = storedCards.first;
+      if (first is Map) {
+        final rawStatus = first['status']?.toString().toUpperCase() ?? '';
+        final bool isPerm = rawStatus == 'BLOCKED' ||
+            rawStatus == 'PERMANENT_BLOCK' ||
+            rawStatus == 'PERMANENTLY_BLOCKED' ||
+            first['isPermanentlyBlocked'] == true;
+        isCardPermanentlyBlocked.value = isPerm;
+        isCardFrozen.value = !isPerm &&
+            (rawStatus == 'LOCKED' ||
+                rawStatus == 'FROZEN' ||
+                first['isBlocked'] == true);
+        return;
       }
     }
 
-    isCardFrozen.value = frozen;
+    // 3. Fallback to explicit flags in storage
+    isCardPermanentlyBlocked.value =
+        box.read('is_permanently_blocked') == true ||
+        box.read('is_card_permanently_blocked') == true;
+    isCardFrozen.value = !isCardPermanentlyBlocked.value &&
+        (box.read('is_blocked') == true ||
+            box.read('is_card_blocked') == true ||
+            box.read('is_frozen') == true);
   }
 
   void checkKycStatus() {
@@ -375,8 +369,8 @@ class SendmoneyController extends GetxController {
     checkCardStatus();
     if (isCardFrozen.value) {
       AppSnackbar.error(
-        "Your card is currently frozen. Please unfreeze your card to send money.",
-        title: "Card Frozen",
+        "Your card is currently LOCKED. Please unlock your card to send money.",
+        title: "Card LOCKED",
       );
       return;
     }

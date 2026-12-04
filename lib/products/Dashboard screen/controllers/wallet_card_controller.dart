@@ -243,6 +243,24 @@ class WalletCardController extends GetxController {
           if (selectedIndex.value >= apiList.length) {
             selectedIndex.value = 0;
           }
+          if (apiList.isNotEmpty) {
+            final activeCard = apiList[selectedIndex.value];
+            final box = GetStorage();
+            box.write('is_blocked', activeCard.isBlocked);
+            box.write('is_card_blocked', activeCard.isBlocked);
+            box.write('is_frozen', activeCard.isBlocked);
+            box.write(
+              'is_permanently_blocked',
+              activeCard.isPermanentlyBlocked,
+            );
+            box.write(
+              'is_card_permanently_blocked',
+              activeCard.isPermanentlyBlocked,
+            );
+          }
+          if (Get.isRegistered<DashboardscreenController>()) {
+            Get.find<DashboardscreenController>().checkCardBlockedStatus();
+          }
         }
       }
     } catch (e) {
@@ -315,7 +333,7 @@ class WalletCardController extends GetxController {
     final card = cards[index];
     if (card.isPermanentlyBlocked) {
       showPermanentlyBlockedNotice(
-        message: "This card is permanently blocked and cannot be unfreezed.",
+        message: "This card is permanently blocked and cannot be unlocked.",
       );
       return;
     }
@@ -380,7 +398,6 @@ class WalletCardController extends GetxController {
                     ),
                   ),
 
-                  // Header icon - Snowflake / Frozen Lock
                   Container(
                     padding: const EdgeInsets.all(14),
                     decoration: BoxDecoration(
@@ -389,7 +406,7 @@ class WalletCardController extends GetxController {
                       border: Border.all(color: primaryYellow, width: 1.5),
                     ),
                     child: const Icon(
-                      Icons.ac_unit_rounded,
+                      Icons.lock_outline_rounded,
                       color: primaryRed,
                       size: 28,
                     ),
@@ -397,7 +414,7 @@ class WalletCardController extends GetxController {
                   const SizedBox(height: 16),
 
                   const Text(
-                    "Card is Frozen",
+                    "Card is Locked",
                     style: TextStyle(
                       fontSize: 20,
                       fontWeight: FontWeight.w700,
@@ -408,7 +425,7 @@ class WalletCardController extends GetxController {
 
                   // Subtitle
                   Text(
-                    "Your card is currently frozen and transactions are temporarily paused. To unfreeze this card, please go to Card Controls.",
+                    "Your card is currently LOCKED and transactions are temporarily paused. To unlock this card, please go to Card Controls.",
                     textAlign: TextAlign.center,
                     style: TextStyle(
                       fontSize: 13.5,
@@ -473,7 +490,7 @@ class WalletCardController extends GetxController {
                                   ),
                                   const SizedBox(width: 5),
                                   Text(
-                                    "Frozen / Temporarily Blocked",
+                                    "LOCKED / Temporarily Blocked",
                                     style: TextStyle(
                                       fontSize: 12,
                                       color: Colors.grey.shade600,
@@ -584,7 +601,7 @@ class WalletCardController extends GetxController {
     if (card.isPermanentlyBlocked) {
       showPermanentlyBlockedNotice(
         message:
-            "This card is permanently blocked and cannot be unfreezed or modified.",
+            "This card is permanently blocked and cannot be unlocked or modified.",
       );
       return;
     }
@@ -624,8 +641,8 @@ class WalletCardController extends GetxController {
         Get.snackbar(
           "Success",
           isNowLocked
-              ? "Card Freezed Successfully"
-              : "Card Unfreezed Successfully",
+              ? "Card Locked Successfully"
+              : "Card Unlocked Successfully",
           snackPosition: SnackPosition.BOTTOM,
           backgroundColor: Colors.black,
           colorText: Colors.white,
@@ -636,8 +653,8 @@ class WalletCardController extends GetxController {
         Get.snackbar(
           "Error",
           isCurrentlyBlocked
-              ? "Failed to unfreeze card. Please try again."
-              : "Failed to freeze card. Please try again.",
+              ? "Failed to Unlock card. Please try again."
+              : "Failed to Lock card. Please try again.",
           snackPosition: SnackPosition.BOTTOM,
           backgroundColor: Colors.red.shade900,
           colorText: Colors.white,
@@ -684,6 +701,7 @@ class WalletCardController extends GetxController {
     final box = GetStorage();
     box.write('is_blocked', isBlocked);
     box.write('is_card_blocked', isBlocked);
+    box.write('is_frozen', isBlocked);
     if (isPermanentlyBlocked) {
       box.write('is_permanently_blocked', true);
       box.write('is_card_permanently_blocked', true);
@@ -693,9 +711,11 @@ class WalletCardController extends GetxController {
     }
     final storedCards = box.read('user_cards');
     if (storedCards is List) {
+      final bool isSingleCard = storedCards.length == 1;
       final updatedList = storedCards.map((c) {
         if (c is Map &&
-            (c['kitNumber']?.toString() == kitNumber ||
+            (isSingleCard ||
+                c['kitNumber']?.toString() == kitNumber ||
                 c['id']?.toString() == kitNumber)) {
           final copy = Map<String, dynamic>.from(c);
           copy['status'] = status;

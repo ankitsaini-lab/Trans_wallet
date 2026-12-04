@@ -302,7 +302,7 @@ class PremiumVisaCard extends StatelessWidget {
                                           ),
                                           SizedBox(width: 6 * scale),
                                           Text(
-                                            "Card frozen",
+                                            "Card Locked",
                                             style: TextStyle(
                                               color: Colors.black,
                                               fontSize: 13 * scale,
@@ -314,7 +314,7 @@ class PremiumVisaCard extends StatelessWidget {
                                     ),
                                     SizedBox(height: 8 * scale),
                                     Text(
-                                      "Tap the lock to unfreeze",
+                                      "Tap the lock to unlock",
                                       style: TextStyle(
                                         color: Colors.white,
                                         fontSize: 12 * scale,

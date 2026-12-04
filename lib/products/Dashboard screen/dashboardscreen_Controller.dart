@@ -163,68 +163,64 @@ class DashboardscreenController extends GetxController {
     isCardFrozenObs.value = _computeIsCardFrozen();
   }
 
-  bool get isCardPermanentlyBlocked =>
-      isPermanentlyBlocked.value || _computeIsPermanentlyBlocked();
+  bool get isCardPermanentlyBlocked {
+    final _ = isPermanentlyBlocked.value;
+    return _computeIsPermanentlyBlocked();
+  }
 
-  bool get isCardFrozen => isCardFrozenObs.value || _computeIsCardFrozen();
+  bool get isCardFrozen {
+    final _ = isCardFrozenObs.value;
+    return _computeIsCardFrozen();
+  }
 
-  /// Checks if the active card or any user card is frozen/temporarily blocked
+  /// Checks if the active card is frozen/temporarily blocked
   bool _computeIsCardFrozen() {
     if (_computeIsPermanentlyBlocked()) {
       return false;
     }
 
-    final box = GetStorage();
-
-    // 1. Direct explicit flags in storage
-    if (box.read('is_blocked') == true ||
-        box.read('is_card_blocked') == true ||
-        box.read('is_frozen') == true) {
-      return true;
-    }
-
-    // 2. Check WalletCardController if active
+    // 1. Live WalletCardController state is the primary source of truth on Dashboard
     if (Get.isRegistered<WalletCardController>()) {
       final wcc = Get.find<WalletCardController>();
       if (wcc.cards.isNotEmpty) {
-        if (wcc.cards.any((c) => c.isBlocked && !c.isPermanentlyBlocked)) {
-          return true;
-        }
+        final int idx = wcc.selectedIndex.value.clamp(0, wcc.cards.length - 1);
+        final activeCard = wcc.cards[idx];
+        return activeCard.isBlocked && !activeCard.isPermanentlyBlocked;
       }
     }
 
-    // 3. Check ManagecardController if active
+    // 2. ManagecardController if active and no WalletCardController cards loaded
     if (Get.isRegistered<ManagecardController>()) {
       final mc = Get.find<ManagecardController>();
-      if (mc.isCardBlocked.value && !mc.isCardPermanentlyBlocked.value) {
-        return true;
+      if (!mc.isCardPermanentlyBlocked.value) {
+        return mc.isCardBlocked.value;
       }
     }
 
-    // 4. Check user_cards stored list
+    final box = GetStorage();
+
+    // 3. Stored user_cards primary card
     final storedCards = box.read('user_cards');
     if (storedCards is List && storedCards.isNotEmpty) {
-      for (var c in storedCards) {
-        if (c is Map) {
-          final rawStatus = c['status']?.toString().toUpperCase() ?? '';
-          final bool isPerm =
-              rawStatus == 'BLOCKED' ||
-              rawStatus == 'PERMANENT_BLOCK' ||
-              rawStatus == 'PERMANENTLY_BLOCKED' ||
-              c['isPermanentlyBlocked'] == true;
-          final bool isFrozen =
-              !isPerm &&
-              (rawStatus == 'LOCKED' ||
-                  rawStatus == 'FROZEN' ||
-                  c['isBlocked'] == true);
-          if (isFrozen) {
-            return true;
-          }
-        }
+      final first = storedCards.first;
+      if (first is Map) {
+        final rawStatus = first['status']?.toString().toUpperCase() ?? '';
+        final bool isPerm =
+            rawStatus == 'BLOCKED' ||
+            rawStatus == 'PERMANENT_BLOCK' ||
+            rawStatus == 'PERMANENTLY_BLOCKED' ||
+            first['isPermanentlyBlocked'] == true;
+        if (isPerm) return false;
+        return rawStatus == 'LOCKED' ||
+            rawStatus == 'FROZEN' ||
+            first['isBlocked'] == true;
       }
     }
 
-    return false;
+    // 4. Fallback to storage flags only when card objects are unavailable
+    return box.read('is_blocked') == true ||
+        box.read('is_card_blocked') == true ||
+        box.read('is_frozen') == true;
   }
 
   void showPermanentlyBlockedAddMoneyNotice({String? message}) {
@@ -418,14 +414,14 @@ class DashboardscreenController extends GetxController {
                   shape: BoxShape.circle,
                 ),
                 child: const Icon(
-                  Icons.ac_unit_rounded,
+                  Icons.lock_outline_rounded,
                   color: primaryRed,
                   size: 36,
                 ),
               ),
               const SizedBox(height: 18),
               Text(
-                "Card is Frozen",
+                "Card is Locked",
                 textAlign: TextAlign.center,
                 style: GoogleFonts.inter(
                   fontSize: 18,
@@ -435,7 +431,7 @@ class DashboardscreenController extends GetxController {
               ),
               const SizedBox(height: 10),
               Text(
-                "Your card is currently frozen. Send Money (Wallet-to-Wallet transfer) is temporarily disabled while your card is frozen.\n\nPlease unfreeze your card to resume transfers.",
+                "Your card is currently LOCKED. Send Money (Wallet-to-Wallet transfer) is temporarily disabled while your card is LOCKED.\n\nPlease unlock your card to resume transfers.",
                 textAlign: TextAlign.center,
                 style: GoogleFonts.inter(
                   fontSize: 13,
@@ -449,7 +445,41 @@ class DashboardscreenController extends GetxController {
                 child: ElevatedButton(
                   onPressed: () {
                     Get.back();
-                    Get.toNamed("/managecard");
+                    Map<String, dynamic>? activeCardArgs;
+                    if (Get.isRegistered<WalletCardController>()) {
+                      final wcc = Get.find<WalletCardController>();
+                      if (wcc.cards.isNotEmpty) {
+                        final idx = wcc.selectedIndex.value.clamp(
+                          0,
+                          wcc.cards.length - 1,
+                        );
+                        final c = wcc.cards[idx];
+                        activeCardArgs = {
+                          "id": c.id,
+                          "kitNumber": c.id,
+                          "fullNumber": c.cardNumber,
+                          "holder": c.cardHolder,
+                          "expiry": c.expiry,
+                          "bgImage": c.bgImage,
+                          "useBlackLogos": c.useBlackLogos,
+                          "isBlocked": c.isBlocked,
+                          "isPermanentlyBlocked": c.isPermanentlyBlocked,
+                          "status": c.status,
+                          "label": c.type,
+                          "brand": c.brand,
+                          "isVirtual": !c.type.toUpperCase().contains('PHYSICAL'),
+                          "isPhysical": c.type.toUpperCase().contains('PHYSICAL'),
+                        };
+                      }
+                    }
+                    Get.toNamed("/managecard", arguments: activeCardArgs)?.then((
+                      _,
+                    ) {
+                      checkCardBlockedStatus();
+                      if (Get.isRegistered<WalletCardController>()) {
+                        Get.find<WalletCardController>().fetchCardsFromApi();
+                      }
+                    });
                   },
                   style: ElevatedButton.styleFrom(
                     backgroundColor: Colors.black,
@@ -835,28 +865,26 @@ class DashboardscreenController extends GetxController {
                   item['date'];
               final DateTime rawDate = _parseDateTime(timeRaw);
 
-              String title = "Transaction";
-              if (item['otherPartyName'] != null &&
-                  item['otherPartyName'] is String &&
-                  (item['otherPartyName'] as String).isNotEmpty) {
-                title = item['otherPartyName'];
-              } else if (item['description'] != null &&
-                  item['description'] is String &&
-                  (item['description'] as String).isNotEmpty) {
-                title = item['description'];
-              } else if (item['yourWallet'] != null &&
-                  item['yourWallet'].toString().isNotEmpty) {
-                title = "${item['yourWallet']} Wallet";
-              } else if (item['transactionType'] != null) {
-                title = item['transactionType'].toString();
-              }
+              final String formattedTitle = formatTransactionTitle(
+                transactionType: item['transactionType'],
+                yourWallet: item['yourWallet'],
+                otherPartyName: item['otherPartyName'],
+                description: item['description'],
+              );
 
               final String formattedAmount = isCredit ? "+₹$amt" : "-₹$amt";
               final String subtitle = _formatShortDate(rawDate);
 
+              final String formattedDesc = formatTransactionDescription(
+                item['description'] ??
+                    item['narration'] ??
+                    item['remarks'] ??
+                    formattedTitle,
+              );
+
               parsed.add({
-                "title": title,
-                "name": title,
+                "title": formattedTitle,
+                "name": formattedTitle,
                 "subtitle": subtitle,
                 "amount": formattedAmount,
                 "rawAmount": amt.toDouble(),
@@ -871,13 +899,10 @@ class DashboardscreenController extends GetxController {
                     item['transactionId'] ??
                     item['id'] ??
                     '',
-                "description":
-                    item['description'] ??
-                    item['narration'] ??
-                    item['remarks'] ??
-                    title,
+                "description": formattedDesc,
                 "status": status,
                 "yourWallet": item['yourWallet'],
+                "transactionType": item['transactionType'],
                 "time": item['time']?.toString() ?? rawDate.toIso8601String(),
                 "rawItem": item,
               });
@@ -1166,27 +1191,25 @@ class DashboardscreenController extends GetxController {
                 item['date'];
             final DateTime rawDate = _parseDateTime(timeRaw);
 
-            String title = "Transaction";
-            if (item['otherPartyName'] != null &&
-                item['otherPartyName'] is String &&
-                (item['otherPartyName'] as String).isNotEmpty) {
-              title = item['otherPartyName'];
-            } else if (item['description'] != null &&
-                item['description'] is String &&
-                (item['description'] as String).isNotEmpty) {
-              title = item['description'];
-            } else if (item['yourWallet'] != null &&
-                item['yourWallet'].toString().isNotEmpty) {
-              title = "${item['yourWallet']} Wallet";
-            } else if (item['transactionType'] != null) {
-              title = item['transactionType'].toString();
-            }
+            final String formattedTitle = formatTransactionTitle(
+              transactionType: item['transactionType'],
+              yourWallet: item['yourWallet'],
+              otherPartyName: item['otherPartyName'],
+              description: item['description'],
+            );
 
             final String formattedAmount = isCredit ? "+₹$amt" : "-₹$amt";
             final String subtitle = _formatShortDate(rawDate);
 
+            final String formattedDesc = formatTransactionDescription(
+              item['description'] ??
+                  item['narration'] ??
+                  item['remarks'] ??
+                  formattedTitle,
+            );
+
             parsedList.add({
-              "title": title.safeUtf16(),
+              "title": formattedTitle,
               "subtitle": subtitle.safeUtf16(),
               "amount": formattedAmount.safeUtf16(),
               "rawAmount": amt.toDouble(),
@@ -1201,13 +1224,10 @@ class DashboardscreenController extends GetxController {
                   item['transactionId'] ??
                   item['id'] ??
                   '',
-              "description":
-                  item['description'] ??
-                  item['narration'] ??
-                  item['remarks'] ??
-                  title,
+              "description": formattedDesc,
               "status": status,
               "yourWallet": item['yourWallet'],
+              "transactionType": item['transactionType'],
               "rawItem": item,
             });
           }
@@ -1294,7 +1314,8 @@ class DashboardscreenController extends GetxController {
         : (localDt.hour == 0 ? 12 : localDt.hour);
     final ampm = localDt.hour >= 12 ? 'PM' : 'AM';
     final minute = localDt.minute.toString().padLeft(2, '0');
-    return '${localDt.day} $month, ${hour.toString().padLeft(2, '0')}:$minute $ampm';
+    final second = localDt.second.toString().padLeft(2, '0');
+    return '${localDt.day} $month, ${hour.toString().padLeft(2, '0')}:$minute:$second $ampm';
   }
 
   @override

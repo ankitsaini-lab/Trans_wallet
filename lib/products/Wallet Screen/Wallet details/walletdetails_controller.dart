@@ -4,6 +4,7 @@ import 'package:get/get.dart';
 import 'package:get_storage/get_storage.dart';
 import 'package:transwallet/services/api_service.dart';
 import 'package:transwallet/services/auth_service.dart';
+import 'package:transwallet/utilities/string_extensions.dart';
 
 class WalletdetailsController extends GetxController {
   RxMap<String, dynamic> wallet = <String, dynamic>{}.obs;
@@ -260,23 +261,22 @@ class WalletdetailsController extends GetxController {
                   ? amt.toDouble()
                   : -amt.toDouble();
 
-              String name = "Transaction";
-              if (item['otherPartyName'] != null &&
-                  item['otherPartyName'] is String &&
-                  (item['otherPartyName'] as String).isNotEmpty) {
-                name = item['otherPartyName'];
-              } else if (item['description'] != null &&
-                  item['description'] is String &&
-                  (item['description'] as String).isNotEmpty) {
-                name = item['description'];
-              } else if (rawYourWallet.isNotEmpty) {
+              String fallbackName = "Transaction";
+              if (rawYourWallet.isNotEmpty) {
                 final norm = _normalizeWallet(rawYourWallet);
-                name = (norm == 'FFFE')
+                fallbackName = (norm == 'FFFE')
                     ? "NCMC Card"
                     : (norm == 'FF01')
                         ? "NCMC Wallet"
                         : "$rawYourWallet Wallet";
               }
+              final String displayName = formatTransactionTitle(
+                transactionType: item['transactionType'],
+                yourWallet: item['yourWallet'],
+                otherPartyName: item['otherPartyName'],
+                description: item['description'],
+                fallback: fallbackName,
+              );
 
               final timeRaw =
                   item['time'] ??
@@ -286,8 +286,15 @@ class WalletdetailsController extends GetxController {
                   item['date'];
               final DateTime rawDate = _parseDateTime(timeRaw);
 
+              final String displayDesc = formatTransactionDescription(
+                item['description'] ??
+                    item['narration'] ??
+                    item['remarks'] ??
+                    displayName,
+              );
+
               parsedList.add({
-                "name": name,
+                "name": displayName,
                 "date":
                     "${rawDate.day} ${_getMonth(rawDate.month)} • ${_formatTime(rawDate)}",
                 "amount": finalAmount,
@@ -295,6 +302,7 @@ class WalletdetailsController extends GetxController {
                     ? "failed"
                     : (isCredit ? "credit" : "success"),
                 "yourWallet": item['yourWallet'],
+                "transactionType": item['transactionType'],
                 "isCredit": isCredit,
                 "isFailed": isFailed,
                 "txRef": item['txRef'] ?? item['tx_ref'],
@@ -305,11 +313,7 @@ class WalletdetailsController extends GetxController {
                     item['transactionId'] ??
                     item['id'] ??
                     '',
-                "description":
-                    item['description'] ??
-                    item['narration'] ??
-                    item['remarks'] ??
-                    name,
+                "description": displayDesc,
                 "rawItem": item,
               });
             }
@@ -396,6 +400,7 @@ class WalletdetailsController extends GetxController {
         : (localDt.hour == 0 ? 12 : localDt.hour);
     final ampm = localDt.hour >= 12 ? 'PM' : 'AM';
     final minute = localDt.minute.toString().padLeft(2, '0');
-    return '${hour.toString().padLeft(2, '0')}:$minute $ampm';
+    final second = localDt.second.toString().padLeft(2, '0');
+    return '${hour.toString().padLeft(2, '0')}:$minute:$second $ampm';
   }
 }

@@ -55,7 +55,12 @@ class HistoryscreenView extends GetView<HistoryscreenController> {
             Expanded(
               child: Row(
                 children: [
-                  UserAvatar(size: context.responsive(48)),
+                  GestureDetector(
+                    onTap: () {
+                      Get.offNamed("/profileview");
+                    },
+                    child: UserAvatar(size: context.responsive(48)),
+                  ),
                   SizedBox(width: context.responsive(12)),
                   Expanded(
                     child: Column(
@@ -99,112 +104,133 @@ class HistoryscreenView extends GetView<HistoryscreenController> {
         child: Column(
           children: [
             SizedBox(height: context.responsive(12)),
-            _buildSearchPanel(context),
-            _buildDateFilterBar(context),
-            SizedBox(height: context.responsive(4)),
-            _buildFilterPanel(context),
+            _buildStatementModeRow(context),
+            SizedBox(height: context.responsive(8)),
             Expanded(
               child: Obx(() {
-                if (controller.isLoading.value) {
-                  return const Center(
-                    child: CircularProgressIndicator(
-                      color: Colors.black,
-                      strokeWidth: 2.5,
-                    ),
-                  );
+                if (controller.activeTab.value == 1) {
+                  return _buildGetStatementTab(context);
                 }
+                return Column(
+                  children: [
+                    _buildSearchPanel(context),
+                    _buildDateFilterBar(context),
+                    SizedBox(height: context.responsive(0)),
+                    _buildFilterPanel(context),
+                    Expanded(
+                      child: Obx(() {
+                        if (controller.isLoading.value) {
+                          return const Center(
+                            child: CircularProgressIndicator(
+                              color: Colors.black,
+                              strokeWidth: 2.5,
+                            ),
+                          );
+                        }
 
-                final list = controller.filteredTransactions;
+                        final list = controller.filteredTransactions;
 
-                if (list.isEmpty) {
-                  return RefreshIndicator(
-                    color: Colors.black,
-                    onRefresh: () => controller.loadData(isRefresh: true),
-                    child: ListView(
-                      physics: const AlwaysScrollableScrollPhysics(
-                        parent: BouncingScrollPhysics(),
-                      ),
-                      children: [
-                        SizedBox(
-                          height: MediaQuery.of(context).size.height * 0.4,
-                          child: Center(
-                            child: Column(
-                              mainAxisAlignment: MainAxisAlignment.center,
+                        if (list.isEmpty) {
+                          return RefreshIndicator(
+                            color: Colors.black,
+                            onRefresh: () =>
+                                controller.loadData(isRefresh: true),
+                            child: ListView(
+                              physics: const AlwaysScrollableScrollPhysics(
+                                parent: BouncingScrollPhysics(),
+                              ),
                               children: [
-                                Icon(
-                                  Icons.receipt_long_rounded,
-                                  size: context.responsive(48),
-                                  color: Colors.grey.shade300,
-                                ),
-                                SizedBox(height: context.responsive(12)),
-                                Text(
-                                  controller.isCustomDateRange
-                                      ? "No transactions in selected date range"
-                                      : "No transactions found",
-                                  style: TextStyle(
-                                    color: const Color(0xFF6B7280),
-                                    fontSize: context.responsive(14),
-                                    fontWeight: FontWeight.w500,
+                                SizedBox(
+                                  height:
+                                      MediaQuery.of(context).size.height * 0.4,
+                                  child: Center(
+                                    child: Column(
+                                      mainAxisAlignment:
+                                          MainAxisAlignment.center,
+                                      children: [
+                                        Icon(
+                                          Icons.receipt_long_rounded,
+                                          size: context.responsive(48),
+                                          color: Colors.grey.shade300,
+                                        ),
+                                        SizedBox(
+                                          height: context.responsive(12),
+                                        ),
+                                        Text(
+                                          controller.isCustomDateRange
+                                              ? "No transactions in selected date range"
+                                              : "No transactions found",
+                                          style: TextStyle(
+                                            color: const Color(0xFF6B7280),
+                                            fontSize: context.responsive(14),
+                                            fontWeight: FontWeight.w500,
+                                          ),
+                                        ),
+                                        if (controller.isCustomDateRange) ...[
+                                          SizedBox(
+                                            height: context.responsive(10),
+                                          ),
+                                          TextButton.icon(
+                                            onPressed:
+                                                controller.resetToDefaultMonth,
+                                            icon: const Icon(
+                                              Icons.refresh_rounded,
+                                              size: 16,
+                                              color: primaryRed,
+                                            ),
+                                            label: const Text(
+                                              "Reset to Last 1 Month",
+                                              style: TextStyle(
+                                                color: primaryRed,
+                                                fontWeight: FontWeight.bold,
+                                              ),
+                                            ),
+                                          ),
+                                        ],
+                                      ],
+                                    ),
                                   ),
                                 ),
-                                if (controller.isCustomDateRange) ...[
-                                  SizedBox(height: context.responsive(10)),
-                                  TextButton.icon(
-                                    onPressed: controller.resetToDefaultMonth,
-                                    icon: const Icon(
-                                      Icons.refresh_rounded,
-                                      size: 16,
-                                      color: primaryRed,
-                                    ),
-                                    label: const Text(
-                                      "Reset to Last 1 Month",
-                                      style: TextStyle(
-                                        color: primaryRed,
-                                        fontWeight: FontWeight.bold,
-                                      ),
-                                    ),
-                                  ),
-                                ],
                               ],
                             ),
+                          );
+                        }
+
+                        final bool showPagination =
+                            controller.hasMore.value ||
+                            controller.isLoadingMore.value;
+                        final bool showAllLoaded =
+                            !controller.hasMore.value && list.length >= 20;
+                        final int footerCount =
+                            (showPagination || showAllLoaded) ? 1 : 0;
+
+                        return RefreshIndicator(
+                          color: Colors.black,
+                          onRefresh: () => controller.loadData(isRefresh: true),
+                          child: ListView.builder(
+                            controller: controller.scrollController,
+                            padding: EdgeInsets.only(
+                              left: context.responsive(20),
+                              right: context.responsive(20),
+                              top: context.responsive(12),
+                              bottom: context.responsive(140),
+                            ),
+                            physics: const AlwaysScrollableScrollPhysics(
+                              parent: BouncingScrollPhysics(),
+                            ),
+                            itemCount: list.length + footerCount,
+                            itemBuilder: (context, index) {
+                              if (index < list.length) {
+                                final tx = list[index];
+                                return transactionItem(context, tx);
+                              }
+                              return _buildPaginationFooter(context);
+                            },
                           ),
-                        ),
-                      ],
+                        );
+                      }),
                     ),
-                  );
-                }
-
-                final bool showPagination =
-                    controller.hasMore.value || controller.isLoadingMore.value;
-                final bool showAllLoaded =
-                    !controller.hasMore.value && list.length >= 20;
-                final int footerCount = (showPagination || showAllLoaded)
-                    ? 1
-                    : 0;
-
-                return RefreshIndicator(
-                  color: Colors.black,
-                  onRefresh: () => controller.loadData(isRefresh: true),
-                  child: ListView.builder(
-                    controller: controller.scrollController,
-                    padding: EdgeInsets.only(
-                      left: context.responsive(20),
-                      right: context.responsive(20),
-                      top: context.responsive(12),
-                      bottom: context.responsive(140),
-                    ),
-                    physics: const AlwaysScrollableScrollPhysics(
-                      parent: BouncingScrollPhysics(),
-                    ),
-                    itemCount: list.length + footerCount,
-                    itemBuilder: (context, index) {
-                      if (index < list.length) {
-                        final tx = list[index];
-                        return transactionItem(context, tx);
-                      }
-                      return _buildPaginationFooter(context);
-                    },
-                  ),
+                  ],
                 );
               }),
             ),
@@ -225,18 +251,18 @@ class HistoryscreenView extends GetView<HistoryscreenController> {
       return Padding(
         padding: EdgeInsets.symmetric(
           horizontal: context.responsive(20),
-          vertical: context.responsive(4),
+          vertical: context.responsive(6),
         ),
         child: Container(
-          padding: EdgeInsets.symmetric(
-            horizontal: context.responsive(10),
-            vertical: context.responsive(8),
-          ),
-          decoration: BoxDecoration(
-            color: const Color(0xFFFAFAFA),
-            borderRadius: BorderRadius.circular(context.responsive(16)),
-            border: Border.all(color: const Color(0xFFEEEEEE), width: 1),
-          ),
+          // padding: EdgeInsets.symmetric(
+          //   horizontal: context.responsive(10),
+          //   vertical: context.responsive(8),
+          // ),
+          // decoration: BoxDecoration(
+          //   color: Colors.white,
+          //   borderRadius: BorderRadius.circular(context.responsive(16)),
+          //   border: Border.all(color: const Color(0xFFEEEEEE), width: 1),
+          // ),
           child: Row(
             children: [
               // From Date Pod
@@ -401,6 +427,379 @@ class HistoryscreenView extends GetView<HistoryscreenController> {
                         color: const Color(0xFF6B7280),
                       ),
                     ),
+                  ),
+                ),
+              ],
+            ],
+          ),
+        ),
+      );
+    });
+  }
+
+  Widget _buildStatementModeRow(BuildContext context) {
+    return Obx(() {
+      final int currentTab = controller.activeTab.value;
+      return Padding(
+        padding: EdgeInsets.symmetric(horizontal: context.responsive(20)),
+        child: Container(
+          padding: const EdgeInsets.all(4),
+          decoration: BoxDecoration(
+            color: Colors.white,
+            border: Border.all(color: const Color(0xFFE5E7EB), width: 1),
+            borderRadius: BorderRadius.circular(context.responsive(40)),
+          ),
+          child: Row(
+            children: [
+              Expanded(
+                child: GestureDetector(
+                  onTap: () => controller.activeTab.value = 0,
+                  child: AnimatedContainer(
+                    duration: const Duration(milliseconds: 180),
+                    padding: EdgeInsets.symmetric(
+                      vertical: context.responsive(10),
+                    ),
+                    decoration: BoxDecoration(
+                      color: currentTab == 0 ? primaryRed : Colors.transparent,
+                      borderRadius: BorderRadius.circular(
+                        context.responsive(40),
+                      ),
+                      boxShadow: currentTab == 0
+                          ? [
+                              BoxShadow(
+                                color: Colors.black.withValues(alpha: 0.06),
+                                blurRadius: 6,
+                                offset: const Offset(0, 2),
+                              ),
+                            ]
+                          : null,
+                    ),
+                    alignment: Alignment.center,
+                    child: Text(
+                      "Statement",
+                      style: TextStyle(
+                        fontSize: context.responsive(13.5),
+                        fontWeight: FontWeight.w700,
+                        color: currentTab == 0 ? Colors.white : Colors.black,
+                      ),
+                    ),
+                  ),
+                ),
+              ),
+              Expanded(
+                child: GestureDetector(
+                  onTap: () => controller.activeTab.value = 1,
+                  child: AnimatedContainer(
+                    duration: const Duration(milliseconds: 180),
+                    padding: EdgeInsets.symmetric(
+                      vertical: context.responsive(10),
+                    ),
+                    decoration: BoxDecoration(
+                      color: currentTab == 1 ? primaryRed : Colors.transparent,
+                      borderRadius: BorderRadius.circular(
+                        context.responsive(40),
+                      ),
+                      boxShadow: currentTab == 1
+                          ? [
+                              BoxShadow(
+                                color: Colors.black.withValues(alpha: 0.06),
+                                blurRadius: 6,
+                                offset: const Offset(0, 2),
+                              ),
+                            ]
+                          : null,
+                    ),
+                    alignment: Alignment.center,
+                    child: Row(
+                      mainAxisAlignment: MainAxisAlignment.center,
+                      children: [
+                        Icon(
+                          Icons.download_rounded,
+                          size: context.responsive(16),
+                          color: currentTab == 1 ? Colors.white : Colors.black,
+                        ),
+                        SizedBox(width: context.responsive(5)),
+                        Text(
+                          "Get Statement",
+                          style: TextStyle(
+                            fontSize: context.responsive(13.5),
+                            fontWeight: FontWeight.w700,
+                            color: currentTab == 1
+                                ? Colors.white
+                                : Colors.black,
+                          ),
+                        ),
+                      ],
+                    ),
+                  ),
+                ),
+              ),
+            ],
+          ),
+        ),
+      );
+    });
+  }
+
+  Widget _buildGetStatementTab(BuildContext context) {
+    return Obx(() {
+      final fromText = controller.formatDateForDisplay(
+        controller.statementFromDate.value,
+      );
+      final toText = controller.formatDateForDisplay(
+        controller.statementToDate.value,
+      );
+      final selectedDays = controller.statementSelectedDaysCount;
+      final isDownloading = controller.isDownloadingStatement.value;
+
+      return SingleChildScrollView(
+        physics: const BouncingScrollPhysics(),
+        padding: EdgeInsets.fromLTRB(
+          context.responsive(20),
+          context.responsive(8),
+          context.responsive(20),
+          context.responsive(120),
+        ),
+        child: Container(
+          padding: EdgeInsets.all(context.responsive(18)),
+          decoration: BoxDecoration(
+            color: Colors.white,
+            borderRadius: BorderRadius.circular(context.responsive(20)),
+            border: Border.all(color: const Color(0xFFE5E7EB)),
+            boxShadow: [
+              BoxShadow(
+                color: Colors.black.withValues(alpha: 0.03),
+                blurRadius: 12,
+                offset: const Offset(0, 4),
+              ),
+            ],
+          ),
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Row(
+                mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                children: [
+                  Text(
+                    "Download Excel Statement",
+                    style: TextStyle(
+                      fontSize: context.responsive(16.5),
+                      fontWeight: FontWeight.w800,
+                      color: const Color(0xFF111111),
+                    ),
+                  ),
+                ],
+              ),
+              SizedBox(height: context.responsive(6)),
+              Text(
+                "Select a date range",
+                style: TextStyle(
+                  fontSize: context.responsive(12.5),
+                  color: const Color(0xFF6B7280),
+                  fontWeight: FontWeight.w500,
+                ),
+              ),
+              SizedBox(height: context.responsive(16)),
+              Row(
+                children: [
+                  Expanded(
+                    child: InkWell(
+                      onTap: () => controller.pickStatementFromDate(context),
+                      borderRadius: BorderRadius.circular(12),
+                      child: Container(
+                        padding: EdgeInsets.symmetric(
+                          horizontal: context.responsive(12),
+                          vertical: context.responsive(10),
+                        ),
+                        decoration: BoxDecoration(
+                          color: const Color(0xFFF9FAFB),
+                          borderRadius: BorderRadius.circular(12),
+                          border: Border.all(color: const Color(0xFFE5E7EB)),
+                        ),
+                        child: Column(
+                          crossAxisAlignment: CrossAxisAlignment.start,
+                          children: [
+                            Text(
+                              "From Date",
+                              style: TextStyle(
+                                color: const Color(0xFF6B7280),
+                                fontSize: context.responsive(11),
+                                fontWeight: FontWeight.w600,
+                              ),
+                            ),
+                            SizedBox(height: context.responsive(4)),
+                            Text(
+                              fromText,
+                              style: TextStyle(
+                                color: const Color(0xFF111111),
+                                fontSize: context.responsive(13),
+                                fontWeight: FontWeight.w700,
+                              ),
+                            ),
+                          ],
+                        ),
+                      ),
+                    ),
+                  ),
+                  Padding(
+                    padding: EdgeInsets.symmetric(
+                      horizontal: context.responsive(8),
+                    ),
+                    child: const Icon(
+                      Icons.arrow_forward_rounded,
+                      size: 16,
+                      color: Color(0xFF9CA3AF),
+                    ),
+                  ),
+                  Expanded(
+                    child: InkWell(
+                      onTap: () => controller.pickStatementToDate(context),
+                      borderRadius: BorderRadius.circular(12),
+                      child: Container(
+                        padding: EdgeInsets.symmetric(
+                          horizontal: context.responsive(12),
+                          vertical: context.responsive(10),
+                        ),
+                        decoration: BoxDecoration(
+                          color: const Color(0xFFF9FAFB),
+                          borderRadius: BorderRadius.circular(12),
+                          border: Border.all(color: const Color(0xFFE5E7EB)),
+                        ),
+                        child: Column(
+                          crossAxisAlignment: CrossAxisAlignment.start,
+                          children: [
+                            Text(
+                              "To Date",
+                              style: TextStyle(
+                                color: const Color(0xFF6B7280),
+                                fontSize: context.responsive(11),
+                                fontWeight: FontWeight.w600,
+                              ),
+                            ),
+                            SizedBox(height: context.responsive(4)),
+                            Text(
+                              toText,
+                              style: TextStyle(
+                                color: const Color(0xFF111111),
+                                fontSize: context.responsive(13),
+                                fontWeight: FontWeight.w700,
+                              ),
+                            ),
+                          ],
+                        ),
+                      ),
+                    ),
+                  ),
+                ],
+              ),
+              SizedBox(height: context.responsive(14)),
+              Wrap(
+                spacing: 8,
+                runSpacing: 8,
+                children: [
+                  for (final preset in StatementPeriodPreset.values)
+                    ChoiceChip(
+                      label: Text(preset.label),
+                      selected: controller.isStatementPresetSelected(preset),
+                      selectedColor: Colors.white,
+                      backgroundColor: Colors.white,
+                      side: BorderSide(
+                        color: controller.isStatementPresetSelected(preset)
+                            ? primaryRed
+                            : Colors.grey.shade300,
+                        width: 1,
+                      ),
+                      shape: RoundedRectangleBorder(
+                        borderRadius: BorderRadius.circular(20),
+                      ),
+                      labelStyle: TextStyle(
+                        fontSize: context.responsive(12),
+                        fontWeight: FontWeight.w600,
+                        color: controller.isStatementPresetSelected(preset)
+                            ? primaryRed
+                            : const Color(0xFF374151),
+                      ),
+                      onSelected: (_) =>
+                          controller.applyStatementPreset(preset),
+                    ),
+                ],
+              ),
+              SizedBox(height: context.responsive(20)),
+              SizedBox(
+                width: double.infinity,
+                child: ElevatedButton.icon(
+                  onPressed: isDownloading
+                      ? null
+                      : controller.downloadStatement,
+                  icon: isDownloading
+                      ? const SizedBox(
+                          height: 18,
+                          width: 18,
+                          child: CircularProgressIndicator(
+                            strokeWidth: 2.2,
+                            color: Colors.white,
+                          ),
+                        )
+                      : const Icon(Icons.download_rounded, size: 20),
+                  label: Text(
+                    isDownloading ? "Downloading..." : "Download Statement",
+                    style: TextStyle(
+                      fontSize: context.responsive(14.5),
+                      fontWeight: FontWeight.w700,
+                    ),
+                  ),
+                  style: ElevatedButton.styleFrom(
+                    backgroundColor: Colors.black,
+                    foregroundColor: Colors.white,
+                    elevation: 0,
+                    padding: EdgeInsets.symmetric(
+                      vertical: context.responsive(15),
+                    ),
+                    shape: RoundedRectangleBorder(
+                      borderRadius: BorderRadius.circular(30),
+                    ),
+                  ),
+                ),
+              ),
+              if (controller.statementSuccessMessage.value.isNotEmpty) ...[
+                SizedBox(height: context.responsive(14)),
+                Container(
+                  width: double.infinity,
+                  padding: EdgeInsets.symmetric(
+                    horizontal: context.responsive(14),
+                    vertical: context.responsive(12),
+                  ),
+                  decoration: BoxDecoration(
+                    color: const Color(0xFFECFDF5),
+                    borderRadius: BorderRadius.circular(12),
+                    border: Border.all(
+                      color: const Color(0xFF10B981).withValues(alpha: 0.35),
+                    ),
+                  ),
+                  child: Row(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      const Padding(
+                        padding: EdgeInsets.only(top: 1),
+                        child: Icon(
+                          Icons.check_circle_rounded,
+                          color: Color(0xFF10B981),
+                          size: 18,
+                        ),
+                      ),
+                      SizedBox(width: context.responsive(8)),
+                      Expanded(
+                        child: Text(
+                          controller.statementSuccessMessage.value,
+                          style: TextStyle(
+                            fontSize: context.responsive(12.5),
+                            fontWeight: FontWeight.w600,
+                            color: const Color(0xFF065F46),
+                            height: 1.35,
+                          ),
+                        ),
+                      ),
+                    ],
                   ),
                 ),
               ],

@@ -7,6 +7,7 @@ import 'package:flutter/services.dart';
 import 'package:get/get.dart';
 import 'package:get_storage/get_storage.dart';
 import 'package:google_fonts/google_fonts.dart';
+import 'package:intl/intl.dart';
 import 'package:crypto/crypto.dart';
 import 'package:local_auth/local_auth.dart';
 import 'package:payu_checkoutpro_flutter/payu_checkoutpro_flutter.dart';
@@ -39,6 +40,9 @@ class AddmoneyController extends GetxController
   String? currentTxnRef;
   Map<String, String> apiHashesMap = {};
   Map<String, dynamic> lastPayUMap = {};
+  bool _paymentSessionActive = false;
+  bool _paymentOutcomeHandled = false;
+  bool get hasPaymentOutcomeHandled => _paymentOutcomeHandled;
 
   /// Current wallet holding limit based on user's KYC tier
   double get maxWalletLimit =>
@@ -214,6 +218,8 @@ class AddmoneyController extends GetxController
   void resetInput() {
     enteredAmount.value = '0';
     selectedPreset.value = 0;
+    _paymentSessionActive = false;
+    _paymentOutcomeHandled = false;
   }
 
   var enteredAmount = '0'.obs;
@@ -710,6 +716,11 @@ class AddmoneyController extends GetxController
     }
     debugPrint('[PayU Payment Success] $response');
 
+    if (_paymentOutcomeHandled) {
+      debugPrint('[PayU Payment Success] Duplicate callback ignored.');
+      return;
+    }
+
     final payu = _parsePayUResponse(response);
     final status = payu['status']?.toString().toLowerCase() ?? 'success';
     final unmapped = payu['unmappedstatus']?.toString().toLowerCase() ?? '';
@@ -733,6 +744,8 @@ class AddmoneyController extends GetxController
         status == 'inprogress' ||
         unmapped == 'pending' ||
         unmapped == 'initiated') {
+      _paymentOutcomeHandled = true;
+      _paymentSessionActive = false;
       fetchWalletBalance();
       AppSnackbar.warning(
         "Payment is pending confirmation from bank.",
@@ -764,6 +777,8 @@ class AddmoneyController extends GetxController
     }
 
     // Handle SUCCESS state
+    _paymentOutcomeHandled = true;
+    _paymentSessionActive = false;
     final String activeTxnRef = resTxnId.isNotEmpty
         ? resTxnId
         : (currentTxnRef ?? '');
@@ -823,6 +838,13 @@ class AddmoneyController extends GetxController
     }
     debugPrint('[PayU Payment Failure] $response');
 
+    if (_paymentOutcomeHandled) {
+      debugPrint('[PayU Payment Failure] Duplicate callback ignored.');
+      return;
+    }
+    _paymentOutcomeHandled = true;
+    _paymentSessionActive = false;
+
     final payu = _parsePayUResponse(response);
     final String resTxnId =
         payu['txnid']?.toString() ?? payu['transaction_id']?.toString() ?? '';
@@ -857,12 +879,71 @@ class AddmoneyController extends GetxController
   }
 
   @override
-  onPaymentCancel(dynamic response) {
+  onPaymentCancel(dynamic response) async {
     isProcessing.value = false;
     if (Get.isRegistered<AppLockService>()) {
       AppLockService.to.setPaymentFlowActive(false);
     }
     debugPrint('[PayU Payment Cancel] $response');
+
+    if (_paymentOutcomeHandled ||
+        !_paymentSessionActive ||
+        Get.currentRoute == '/payment_receipt') {
+      debugPrint(
+        '[PayU Payment Cancel] Ignored (outcomeHandled=$_paymentOutcomeHandled, sessionActive=$_paymentSessionActive, route=${Get.currentRoute})',
+      );
+      return;
+    }
+
+    final parsed = _parsePayUResponse(response);
+    final parsedStatus = parsed['status']?.toString().toLowerCase() ?? '';
+    if (parsedStatus == 'success' ||
+        parsedStatus == 'completed' ||
+        parsedStatus == 'ok') {
+      onPaymentSuccess(response);
+      return;
+    }
+
+    // Confirm with backend before treating Back/close as a cancelled payment,
+    // in case the transaction actually completed via UPI/bank redirect.
+    final String activeRef = currentTxnRef ?? '';
+    if (activeRef.isNotEmpty && Get.isRegistered<ApiService>()) {
+      try {
+        final details = await ApiService.to.fetchWalletLoadDetails(activeRef);
+        if (_paymentOutcomeHandled || Get.currentRoute == '/payment_receipt') {
+          return;
+        }
+        final String serverStatus =
+            details?['status']?.toString().toLowerCase() ?? '';
+        if (serverStatus == 'success' ||
+            serverStatus == 'completed' ||
+            serverStatus == 'ok') {
+          final payuMap = (details?['payu'] is Map)
+              ? Map<String, dynamic>.from(details!['payu'] as Map)
+              : <String, dynamic>{};
+          onPaymentSuccess({
+            'status': 'success',
+            'txnid': payuMap['txnid']?.toString() ?? activeRef,
+            'transaction_id': activeRef,
+            'amount': details?['amount'] ?? amount,
+            'bank_ref_no': payuMap['bank_ref_no']?.toString() ?? '',
+            'mode': payuMap['mode']?.toString() ?? 'PayU PG SDK',
+            'field9': 'Transaction Successful',
+            'Error_Message': 'Transaction Successful',
+          });
+          return;
+        }
+      } catch (e) {
+        debugPrint('[PayU Payment Cancel] Load status check failed: $e');
+      }
+    }
+
+    if (_paymentOutcomeHandled || Get.currentRoute == '/payment_receipt') {
+      return;
+    }
+
+    _paymentOutcomeHandled = true;
+    _paymentSessionActive = false;
     AppSnackbar.warning("Payment process was cancelled.", title: "Cancelled");
   }
 
@@ -873,6 +954,15 @@ class AddmoneyController extends GetxController
       AppLockService.to.setPaymentFlowActive(false);
     }
     debugPrint('[PayU Error] $response');
+
+    if (_paymentOutcomeHandled ||
+        !_paymentSessionActive ||
+        Get.currentRoute == '/payment_receipt') {
+      return;
+    }
+
+    _paymentOutcomeHandled = true;
+    _paymentSessionActive = false;
     AppSnackbar.error(
       "PayU Error: ${response?.toString() ?? 'Failed to initialize payment'}",
       title: "PayU Error",
@@ -1102,11 +1192,15 @@ class AddmoneyController extends GetxController
     developer.log('[PayU Request Config] $payUCheckoutProConfig');
 
     try {
+      _paymentSessionActive = true;
+      _paymentOutcomeHandled = false;
       _payUCheckoutProFlutter.openCheckoutScreen(
         payUPaymentParams: payUPaymentParams,
         payUCheckoutProConfig: payUCheckoutProConfig,
       );
     } catch (e) {
+      _paymentSessionActive = false;
+      _paymentOutcomeHandled = false;
       isProcessing.value = false;
       debugPrint("[PayU SDK Error] $e");
       AppSnackbar.error("Could not open PayU Checkout: $e");
@@ -1291,14 +1385,17 @@ class _PaymentReceiptViewState extends State<PaymentReceiptView>
     final String paymentModeStr =
         payuMap?['mode']?.toString() ?? widget.paymentMode;
     final String timestampRaw =
-        _loadDetails?['timestamp']?.toString() ??
-        _loadDetails?['createdAt']?.toString() ??
+        _loadDetails?['timestamp']?.toString().trim() ??
+        _loadDetails?['createdAt']?.toString().trim() ??
         '';
-    final String formattedDate = timestampRaw.isNotEmpty
-        ? (timestampRaw.contains('T')
-              ? timestampRaw.replaceAll('T', ' ').substring(0, 16)
-              : timestampRaw)
-        : DateTime.now().toString().substring(0, 16);
+    final DateTime? parsedTimestamp = timestampRaw.isNotEmpty
+        ? (RegExp(r'^\d+$').hasMatch(timestampRaw)
+              ? DateTime.fromMillisecondsSinceEpoch(int.parse(timestampRaw))
+              : DateTime.tryParse(timestampRaw))
+        : DateTime.now();
+    final String formattedDate = parsedTimestamp != null
+        ? DateFormat('dd MMM yyyy, hh:mm:ss a').format(parsedTimestamp.toLocal())
+        : timestampRaw;
 
     final bool isSuccess =
         rawStatus.toLowerCase() == 'success' ||

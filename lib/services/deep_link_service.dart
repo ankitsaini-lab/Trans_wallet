@@ -1,6 +1,7 @@
 import 'dart:async';
 import 'package:app_links/app_links.dart';
 import 'package:flutter/foundation.dart';
+import 'package:flutter/widgets.dart';
 import 'package:get/get.dart';
 import 'package:get_storage/get_storage.dart';
 import 'package:transwallet/modules/vkyc/controllers/vkyc_controller.dart';
@@ -18,19 +19,26 @@ class DeepLinkService extends GetxService {
   late final AppLinks _appLinks;
   StreamSubscription<Uri>? _sub;
 
+  Uri? _pendingUri;
+  String? _lastHandledUri;
+  DateTime? _lastHandledAt;
+  bool _hasHandledColdStartLink = false;
+
+  bool get hasActiveDeepLink => _hasHandledColdStartLink || _pendingUri != null;
+
   Future<DeepLinkService> init() async {
     _appLinks = AppLinks();
-    _initDeepLinkListener();
+    await _initDeepLinkListener();
     return this;
   }
 
-  void _initDeepLinkListener() async {
+  Future<void> _initDeepLinkListener() async {
     try {
       // 1. Listen for incoming deep links first (foreground / background)
       _sub = _appLinks.uriLinkStream.listen(
         (uri) {
           debugPrint("🔗 [DeepLinkService] Received stream link: $uri");
-          _handleDeepLinkUri(uri);
+          _dispatchDeepLink(uri);
         },
         onError: (err) {
           debugPrint("⚠️ [DeepLinkService] Link error: $err");
@@ -41,7 +49,8 @@ class DeepLinkService extends GetxService {
       final initialUri = await _appLinks.getInitialLink();
       if (initialUri != null) {
         debugPrint("🔗 [DeepLinkService] Received initial link: $initialUri");
-        _handleDeepLinkUri(initialUri);
+        _hasHandledColdStartLink = true;
+        _dispatchDeepLink(initialUri);
       }
     } catch (e) {
       debugPrint("⚠️ [DeepLinkService] Initialization error: $e");
@@ -51,8 +60,46 @@ class DeepLinkService extends GetxService {
   void handleDeepLink(String url) {
     final uri = Uri.tryParse(url);
     if (uri != null) {
-      _handleDeepLinkUri(uri);
+      _dispatchDeepLink(uri);
     }
+  }
+
+  void _dispatchDeepLink(Uri uri) {
+    final raw = uri.toString();
+    final now = DateTime.now();
+    if (_lastHandledUri == raw &&
+        _lastHandledAt != null &&
+        now.difference(_lastHandledAt!) < const Duration(seconds: 2)) {
+      debugPrint("🔗 [DeepLinkService] Duplicate deep link ignored: $raw");
+      return;
+    }
+
+    if (Get.key.currentState == null) {
+      _pendingUri = uri;
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        _flushPendingDeepLink();
+      });
+      return;
+    }
+
+    _lastHandledUri = raw;
+    _lastHandledAt = now;
+    _handleDeepLinkUri(uri);
+  }
+
+  void _flushPendingDeepLink() {
+    final uri = _pendingUri;
+    if (uri == null) return;
+    if (Get.key.currentState == null) {
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        _flushPendingDeepLink();
+      });
+      return;
+    }
+    _pendingUri = null;
+    _lastHandledUri = uri.toString();
+    _lastHandledAt = DateTime.now();
+    _handleDeepLinkUri(uri);
   }
 
   void _handleDeepLinkUri(Uri uri) async {
@@ -164,9 +211,14 @@ class DeepLinkService extends GetxService {
             Get.find<AddmoneyController>().setExactAmount(amountStr);
           }
         } else {
-          Get.toNamed('/addmoney');
+          Get.toNamed(
+            '/addmoney',
+            arguments: amountStr != null && amountStr.isNotEmpty
+                ? {'amount': amountStr}
+                : null,
+          );
           if (amountStr != null && amountStr.isNotEmpty) {
-            Future.delayed(const Duration(milliseconds: 300), () {
+            WidgetsBinding.instance.addPostFrameCallback((_) {
               if (Get.isRegistered<AddmoneyController>()) {
                 Get.find<AddmoneyController>().setExactAmount(amountStr);
               }
@@ -184,18 +236,20 @@ class DeepLinkService extends GetxService {
         Get.back();
       }
 
-      final status = (queryParams['status'] ??
-              queryParams['txnstatus'] ??
-              queryParams['result'] ??
-              queryParams['event'] ??
-              queryParams['action'] ??
-              queryParams['code'] ??
-              '')
-          .toLowerCase();
+      final status =
+          (queryParams['status'] ??
+                  queryParams['txnstatus'] ??
+                  queryParams['result'] ??
+                  queryParams['event'] ??
+                  queryParams['action'] ??
+                  queryParams['code'] ??
+                  '')
+              .toLowerCase();
       final responseCode =
           queryParams['responsecode'] ?? queryParams['response_code'] ?? '';
 
-      final txnId = queryParams['txnid'] ??
+      final txnId =
+          queryParams['txnid'] ??
           queryParams['transactionid'] ??
           queryParams['transaction_id'] ??
           queryParams['transactionreference'] ??
@@ -203,28 +257,30 @@ class DeepLinkService extends GetxService {
           queryParams['refno'] ??
           '';
 
-      final bankRefNo = queryParams['bank_ref_no'] ??
+      final bankRefNo =
+          queryParams['bank_ref_no'] ??
           queryParams['bankrefno'] ??
           queryParams['approvalrefno'] ??
           queryParams['rrn'] ??
           queryParams['field1'] ??
           '';
 
-      final mode = queryParams['mode'] ??
+      final mode =
+          queryParams['mode'] ??
           queryParams['paymentmode'] ??
           queryParams['pg_type'] ??
           'UPI / PayU';
 
-      final message = queryParams['message'] ??
+      final message =
+          queryParams['message'] ??
           queryParams['msg'] ??
           queryParams['error_message'] ??
           queryParams['errormessage'] ??
           queryParams['desc'] ??
           queryParams['description'];
 
-      final double amountVal = double.tryParse(
-            queryParams['amount'] ?? queryParams['amt'] ?? '',
-          ) ??
+      final double amountVal =
+          double.tryParse(queryParams['amount'] ?? queryParams['amt'] ?? '') ??
           0.0;
 
       final bool isSuccess =
@@ -261,10 +317,17 @@ class DeepLinkService extends GetxService {
 
       if (Get.isRegistered<AddmoneyController>()) {
         final controller = Get.find<AddmoneyController>();
+        if (controller.hasPaymentOutcomeHandled ||
+            Get.currentRoute == '/payment_receipt') {
+          debugPrint(
+            "💰 [DeepLinkService] Ignoring add-money callback after payment outcome was already handled",
+          );
+          return;
+        }
         final effectiveTxnId = txnId.isNotEmpty
             ? txnId
             : (controller.currentTxnRef ??
-                "TXN${DateTime.now().millisecondsSinceEpoch}");
+                  "TXN${DateTime.now().millisecondsSinceEpoch}");
         final effectiveAmount = amountVal > 0 ? amountVal : controller.amount;
 
         if (isSuccess) {
@@ -355,6 +418,9 @@ class DeepLinkService extends GetxService {
           },
         );
       } else if (isCancel) {
+        if (Get.currentRoute == '/payment_receipt') {
+          return;
+        }
         AppSnackbar.warning(
           message ?? "Payment process was cancelled.",
           title: "Cancelled",
@@ -433,9 +499,6 @@ class DeepLinkService extends GetxService {
       if (Get.isBottomSheetOpen ?? false) {
         Get.back();
       }
-      if (Get.key.currentState != null && Get.key.currentState!.canPop()) {
-        Get.key.currentState!.pop();
-      }
 
       final queryParams = uri.queryParameters;
       final status =
@@ -499,9 +562,6 @@ class DeepLinkService extends GetxService {
       }
       if (Get.currentRoute == '/reset-pin-webview') {
         Get.back();
-      } else if (Get.currentRoute != '/managecard' &&
-          (Get.key.currentState != null && Get.key.currentState!.canPop())) {
-        Get.key.currentState!.pop();
       }
 
       // 2. Redirect to Manage Card screen if not already on /managecard
@@ -612,15 +672,27 @@ class DeepLinkService extends GetxService {
           final vkycService = Get.isRegistered<VkycTestService>()
               ? VkycTestService.to
               : Get.put(VkycTestService());
-          await vkycService.handleVkycSuccess();
-          GetStorage().write('pending_vkyc_success_dialog', true);
-          if (Get.isRegistered<ApiService>()) {
-            await ApiService.to.fetchUserProfile(force: true);
-          }
+          final box = GetStorage();
+          box.write('pending_vkyc_success_dialog', true);
+          box.write('is_kyc_completed', true);
+          box.write('full_kyc_completed', true);
+          box.write('kyc_status', 'completed');
+          box.write('kyc_current_level', 'FULL');
           if (Get.isRegistered<AppLockService>()) {
             AppLockService.to.finishExternalFlow(ExternalFlowType.vkyc);
           }
           Get.offAllNamed('/dashboard', arguments: {'showVkycSuccess': true});
+          unawaited(
+            vkycService
+                .handleVkycSuccess()
+                .then((_) {
+                  if (Get.isRegistered<ApiService>()) {
+                    return ApiService.to.fetchUserProfile(force: true);
+                  }
+                  return null;
+                })
+                .catchError((_) => null),
+          );
         }
       }
       // 2. Under Review / In Progress / Pending
@@ -638,8 +710,11 @@ class DeepLinkService extends GetxService {
           final vkycService = Get.isRegistered<VkycTestService>()
               ? VkycTestService.to
               : Get.put(VkycTestService());
-          await vkycService.handleVkycUnderReview();
+          if (Get.isRegistered<AppLockService>()) {
+            AppLockService.to.finishExternalFlow(ExternalFlowType.vkyc);
+          }
           Get.offAllNamed('/dashboard');
+          unawaited(vkycService.handleVkycUnderReview().catchError((_) {}));
         }
       }
       // 3. Failed / Rejected

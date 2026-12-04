@@ -9,6 +9,7 @@ import 'package:transwallet/products/login_singupscreen/create%20Account/createa
 import 'package:transwallet/services/api_service.dart';
 import 'package:transwallet/services/app_lock_service.dart';
 import 'package:transwallet/widgets/setup_mpin_dialog.dart';
+import 'package:transwallet/widgets/registration_token_expired_dialog.dart';
 import 'package:transwallet/services/auth_service.dart';
 import 'package:transwallet/widgets/dob_picker.dart';
 import 'package:transwallet/utilities/getStorage.dart';
@@ -23,6 +24,7 @@ class MinkycscreenController extends GetxController {
   var isButtonEnabled = false.obs;
   var isLoading = false.obs;
   var isPanVerified = false.obs;
+  var isPanNameMismatch = false.obs;
   var otp = ''.obs;
   var panError = ''.obs;
   var debugOtp = ''.obs;
@@ -35,17 +37,21 @@ class MinkycscreenController extends GetxController {
   void onPanChanged(String value) {
     pan.value = value;
     isPanVerified.value = false;
+    isPanNameMismatch.value = false;
     if (value.isEmpty) {
       panError.value = '';
+      isPanNameMismatch.value = false;
     } else if (!_isValidPan(value)) {
       panError.value = 'Invalid PAN format (e.g. ABCDE1234F)';
     } else {
       panError.value = '';
+      isPanNameMismatch.value = false;
     }
     isButtonEnabled.value = _isValidPan(value);
   }
 
   void handleButtonAction() {
+    if (isPanNameMismatch.value) return;
     if (isPanVerified.value) {
       completeRegistration();
     } else {
@@ -119,6 +125,7 @@ class MinkycscreenController extends GetxController {
   Future<void> completeRegistration() async {
     isLoading.value = true;
     panError.value = '';
+    isPanNameMismatch.value = false;
 
     try {
       final box = GetStorage();
@@ -156,11 +163,10 @@ class MinkycscreenController extends GetxController {
 
       if (registrationToken.isEmpty) {
         isLoading.value = false;
-        panError.value =
+        const expiredMsg =
             "Registration session expired. Please verify your mobile number again.";
-        AppSnackbar.error(
-          "Registration session expired. Please verify your mobile number again.",
-        );
+        panError.value = expiredMsg;
+        showRegistrationTokenExpiredDialog(message: expiredMsg);
         return;
       }
 
@@ -169,29 +175,8 @@ class MinkycscreenController extends GetxController {
         createCtrl = Get.find<CreateaccountController>();
       }
 
-      // 1. Title: parse as blank if not provided
-      String rawTitle = '';
-      if (createCtrl != null &&
-          createCtrl.title.value.isNotEmpty &&
-          createCtrl.title.value.trim() != 'Select') {
-        rawTitle = createCtrl.title.value;
-      }
-      if (rawTitle.isEmpty &&
-          Get.arguments is Map &&
-          Get.arguments['title'] != null) {
-        rawTitle = Get.arguments['title'].toString();
-      }
-      if (rawTitle.isEmpty) {
-        rawTitle = _resolveParam(null, [
-          'reg_title',
-          'title',
-          'selected_title',
-        ]);
-      }
-      rawTitle = rawTitle.replaceAll('.', '').trim();
-      if (rawTitle == 'Select' || rawTitle == 'null') {
-        rawTitle = '';
-      }
+      // 1. Title: always parse as blank
+      const String rawTitle = '';
 
       // 2. First Name: strictly from registration form (blank if empty)
       String firstName = '';
@@ -203,10 +188,7 @@ class MinkycscreenController extends GetxController {
             ? v.toString().trim()
             : '';
       } else {
-        firstName = _resolveParam(null, [
-          'firstName',
-          'first_name',
-        ]);
+        firstName = _resolveParam(null, ['firstName', 'first_name']);
       }
 
       // 3. Middle Name: strictly from registration form (blank if empty, optional)
@@ -231,10 +213,7 @@ class MinkycscreenController extends GetxController {
             ? val.toString().trim()
             : '';
       } else {
-        lastName = _resolveParam(null, [
-          'lastName',
-          'last_name',
-        ]);
+        lastName = _resolveParam(null, ['lastName', 'last_name']);
       }
 
       // 5. Gender: parse as blank if empty
@@ -487,7 +466,11 @@ class MinkycscreenController extends GetxController {
         } else {
           final errorMsg = body['message']?.toString() ?? "Registration failed";
           panError.value = errorMsg;
-          AppSnackbar.error(errorMsg);
+          if (isRegistrationTokenErrorResponse(response, body)) {
+            showRegistrationTokenExpiredDialog(message: errorMsg);
+          } else {
+            AppSnackbar.error(errorMsg);
+          }
         }
       } else {
         String errorMsg = "Registration failed";
@@ -504,13 +487,61 @@ class MinkycscreenController extends GetxController {
           errorMsg = response.statusText!;
         }
         panError.value = errorMsg;
-        AppSnackbar.error(errorMsg);
+        if (isRegistrationTokenErrorResponse(response)) {
+          showRegistrationTokenExpiredDialog(message: errorMsg);
+        } else {
+          AppSnackbar.error(errorMsg);
+        }
       }
     } catch (e) {
       isLoading.value = false;
       panError.value = "Something went wrong: $e";
       AppSnackbar.error("Something went wrong: $e");
     }
+  }
+
+  String _normalizePersonName(String name) {
+    return name
+        .toUpperCase()
+        .replaceAll('.', ' ')
+        .replaceAll(RegExp(r'\s+'), ' ')
+        .trim();
+  }
+
+  String _resolveEnteredFullName(GetStorage box) {
+    CreateaccountController? createCtrl;
+    if (Get.isRegistered<CreateaccountController>()) {
+      createCtrl = Get.find<CreateaccountController>();
+    }
+
+    String readPart(String? ctrlVal, String regKey, String fallbackKey) {
+      if (ctrlVal != null && ctrlVal.trim().isNotEmpty) {
+        return ctrlVal.trim();
+      }
+      final v1 = box.read(regKey)?.toString().trim() ?? '';
+      if (v1.isNotEmpty && v1 != 'null') return v1;
+      final v2 = box.read(fallbackKey)?.toString().trim() ?? '';
+      if (v2.isNotEmpty && v2 != 'null') return v2;
+      return '';
+    }
+
+    final first = readPart(
+      createCtrl?.firstName.value,
+      'reg_firstName',
+      'firstName',
+    );
+    final middle = readPart(
+      createCtrl?.midName.value,
+      'reg_middleName',
+      'middleName',
+    );
+    final last = readPart(
+      createCtrl?.lastName.value,
+      'reg_lastName',
+      'lastName',
+    );
+
+    return [first, middle, last].where((p) => p.isNotEmpty).join(' ');
   }
 
   Future<void> verifyPan() async {
@@ -526,6 +557,7 @@ class MinkycscreenController extends GetxController {
     }
 
     panError.value = '';
+    isPanNameMismatch.value = false;
 
     // Direct bypass for test PAN: ABCDE1234Z
     if (panValue == "ABCDE1234Z") {
@@ -609,21 +641,52 @@ class MinkycscreenController extends GetxController {
         }
 
         if (isPanValid) {
-          isPanVerified.value = true;
           final box = GetStorage();
+          String panCardName = '';
+          if (dataMap != null) {
+            final rawNameOnPan =
+                dataMap['nameOnPanCard']?.toString().trim() ?? '';
+            final rawRegisteredName =
+                dataMap['registeredName']?.toString().trim() ?? '';
+            final rawFallbackName = dataMap['name']?.toString().trim() ?? '';
+            if (rawNameOnPan.isNotEmpty && rawNameOnPan != 'null') {
+              panCardName = rawNameOnPan;
+            } else if (rawRegisteredName.isNotEmpty &&
+                rawRegisteredName != 'null') {
+              panCardName = rawRegisteredName;
+            } else if (rawFallbackName.isNotEmpty &&
+                rawFallbackName != 'null') {
+              panCardName = rawFallbackName;
+            }
+          }
+
+          final enteredFullName = _resolveEnteredFullName(box);
+          if (enteredFullName.isNotEmpty &&
+              panCardName.isNotEmpty &&
+              _normalizePersonName(enteredFullName) !=
+                  _normalizePersonName(panCardName)) {
+            isPanVerified.value = false;
+            isPanNameMismatch.value = true;
+            final mismatchMsg =
+                "Name on PAN card does not match your entered name.";
+            panError.value = mismatchMsg;
+            AppSnackbar.error(mismatchMsg);
+            return;
+          }
+
+          isPanVerified.value = true;
           box.write('pan', panValue);
 
           if (dataMap != null) {
-            // Extract registered name from registeredName or nameOnPanCard
-            final verifiedName =
-                dataMap['registeredName']?.toString().trim() ??
-                dataMap['nameOnPanCard']?.toString().trim() ??
-                dataMap['name']?.toString().trim() ??
-                '';
+            // Extract verified name from nameOnPanCard or registeredName
+            final verifiedName = panCardName;
             if (verifiedName.isNotEmpty && verifiedName != 'null') {
               box.write('pan_name', verifiedName);
               // Do not overwrite user-entered name from registration form with PAN name
-              final existingName = (box.read('reg_firstName') ?? box.read('name') ?? '').toString().trim();
+              final existingName =
+                  (box.read('reg_firstName') ?? box.read('name') ?? '')
+                      .toString()
+                      .trim();
               if (existingName.isEmpty || existingName == 'null') {
                 box.write('name', verifiedName);
               }
@@ -695,7 +758,11 @@ class MinkycscreenController extends GetxController {
               body['message']?.toString() ??
               "PAN verification failed";
           panError.value = errorMsg;
-          AppSnackbar.error(errorMsg);
+          if (isRegistrationTokenErrorResponse(response, body)) {
+            showRegistrationTokenExpiredDialog(message: errorMsg);
+          } else {
+            AppSnackbar.error(errorMsg);
+          }
         }
       } else {
         isPanVerified.value = false;
@@ -713,7 +780,11 @@ class MinkycscreenController extends GetxController {
           errorMsg = response.statusText!;
         }
         panError.value = errorMsg;
-        AppSnackbar.error(errorMsg);
+        if (isRegistrationTokenErrorResponse(response)) {
+          showRegistrationTokenExpiredDialog(message: errorMsg);
+        } else {
+          AppSnackbar.error(errorMsg);
+        }
       }
     } catch (e) {
       isLoading.value = false;
@@ -832,10 +903,12 @@ class MinkycscreenController extends GetxController {
                 accessToken != null &&
                 accessToken.isNotEmpty &&
                 accessToken != '{}') {
-              final regFirst =
-                  (box.read('reg_firstName') ?? '').toString().trim();
-              final regLast =
-                  (box.read('reg_lastName') ?? '').toString().trim();
+              final regFirst = (box.read('reg_firstName') ?? '')
+                  .toString()
+                  .trim();
+              final regLast = (box.read('reg_lastName') ?? '')
+                  .toString()
+                  .trim();
               final regCombined = '$regFirst $regLast'.trim();
               final resolvedName = regCombined.isNotEmpty
                   ? regCombined
@@ -870,7 +943,11 @@ class MinkycscreenController extends GetxController {
         } else {
           final errorMsg =
               body['message']?.toString() ?? "OTP verification failed";
-          AppSnackbar.error(errorMsg);
+          if (isRegistrationTokenErrorResponse(response, body)) {
+            showRegistrationTokenExpiredDialog(message: errorMsg);
+          } else {
+            AppSnackbar.error(errorMsg);
+          }
           return false;
         }
       } else {
@@ -883,7 +960,11 @@ class MinkycscreenController extends GetxController {
             response.statusText!.isNotEmpty) {
           errorMsg = response.statusText!;
         }
-        AppSnackbar.error(errorMsg);
+        if (isRegistrationTokenErrorResponse(response)) {
+          showRegistrationTokenExpiredDialog(message: errorMsg);
+        } else {
+          AppSnackbar.error(errorMsg);
+        }
         return false;
       }
     } catch (e) {
@@ -929,7 +1010,7 @@ class _OtpDialogState extends State<_OtpDialog> {
   final TextEditingController _controller = TextEditingController();
 
   String _otp = '';
-  int _secondsLeft = 60;
+  int _secondsLeft = 120;
   bool _canResend = false;
   bool _isSubmitting = false;
   Timer? _timer;
@@ -970,7 +1051,7 @@ class _OtpDialogState extends State<_OtpDialog> {
   void _startTimer() {
     _timer?.cancel();
     setState(() {
-      _secondsLeft = 60;
+      _secondsLeft = 120;
       _canResend = false;
     });
     _timer = Timer.periodic(const Duration(seconds: 1), (t) {
@@ -1063,31 +1144,30 @@ class _OtpDialogState extends State<_OtpDialog> {
                   ),
                   const SizedBox(height: 24),
 
-                  // Timer / Resend
-                  GestureDetector(
-                    onTap: _canResend ? _resend : null,
-                    child: RichText(
-                      text: TextSpan(
-                        text: _canResend ? 'Resend code' : 'Resend code in ',
+                  // OTP validity & Resend
+                  Column(
+                    children: [
+                      Text(
+                        'OTP is valid for 5 minutes',
                         style: TextStyle(
-                          color: _canResend ? primaryRed : Colors.black87,
-                          fontSize: 13,
-                          fontWeight: _canResend
-                              ? FontWeight.bold
-                              : FontWeight.w500,
+                          color: Colors.grey.shade600,
+                          fontSize: 12.5,
+                          fontWeight: FontWeight.w500,
                         ),
-                        children: [
-                          if (!_canResend)
-                            TextSpan(
-                              text: _timerLabel,
-                              style: const TextStyle(
-                                fontWeight: FontWeight.bold,
-                                color: Colors.black,
-                              ),
-                            ),
-                        ],
                       ),
-                    ),
+                      const SizedBox(height: 8),
+                      GestureDetector(
+                        onTap: _resend,
+                        child: const Text(
+                          'Resend OTP',
+                          style: TextStyle(
+                            color: primaryRed,
+                            fontSize: 13,
+                            fontWeight: FontWeight.bold,
+                          ),
+                        ),
+                      ),
+                    ],
                   ),
                   const SizedBox(height: 32),
 
@@ -1265,7 +1345,7 @@ class _KycSuccessDialogState extends State<_KycSuccessDialog>
                     const SizedBox(height: 24),
 
                     const Text(
-                      'KYC Verified!',
+                      'Minimum KYC Completed',
                       style: TextStyle(
                         fontSize: 22,
                         fontWeight: FontWeight.w800,
@@ -1551,7 +1631,11 @@ class _CreateMpinScreenState extends State<CreateMpinScreen> {
             _hasError = true;
             _errorMessage = errorMsg;
           });
-          AppSnackbar.error(errorMsg);
+          if (isRegistrationTokenErrorResponse(response, body)) {
+            showRegistrationTokenExpiredDialog(message: errorMsg);
+          } else {
+            AppSnackbar.error(errorMsg);
+          }
         }
       } else {
         String errorMsg = "Failed to set MPIN";
@@ -1568,7 +1652,11 @@ class _CreateMpinScreenState extends State<CreateMpinScreen> {
           _hasError = true;
           _errorMessage = errorMsg;
         });
-        AppSnackbar.error(errorMsg);
+        if (isRegistrationTokenErrorResponse(response)) {
+          showRegistrationTokenExpiredDialog(message: errorMsg);
+        } else {
+          AppSnackbar.error(errorMsg);
+        }
       }
     } catch (e) {
       if (!mounted) return;
@@ -1617,244 +1705,244 @@ class _CreateMpinScreenState extends State<CreateMpinScreen> {
                         children: [
                           const SizedBox(height: 24),
 
-                        AnimatedSwitcher(
-                          duration: const Duration(milliseconds: 400),
-                          child: _isSuccess
-                              ? Container(
-                                  key: const ValueKey('success'),
-                                  padding: const EdgeInsets.all(18),
-                                  decoration: BoxDecoration(
-                                    color: const Color(
-                                      0xFF22C55E,
-                                    ).withOpacity(0.1),
-                                    shape: BoxShape.circle,
+                          AnimatedSwitcher(
+                            duration: const Duration(milliseconds: 400),
+                            child: _isSuccess
+                                ? Container(
+                                    key: const ValueKey('success'),
+                                    padding: const EdgeInsets.all(18),
+                                    decoration: BoxDecoration(
+                                      color: const Color(
+                                        0xFF22C55E,
+                                      ).withOpacity(0.1),
+                                      shape: BoxShape.circle,
+                                    ),
+                                    child: const Icon(
+                                      Icons.check_circle_rounded,
+                                      color: Color(0xFF22C55E),
+                                      size: 48,
+                                    ),
+                                  )
+                                : Container(
+                                    key: const ValueKey('lock'),
+                                    padding: const EdgeInsets.all(18),
+                                    decoration: BoxDecoration(
+                                      color: primaryRed.withOpacity(0.08),
+                                      shape: BoxShape.circle,
+                                    ),
+                                    child: const Icon(
+                                      Icons.lock_rounded,
+                                      color: primaryRed,
+                                      size: 40,
+                                    ),
                                   ),
-                                  child: const Icon(
-                                    Icons.check_circle_rounded,
-                                    color: Color(0xFF22C55E),
-                                    size: 48,
-                                  ),
-                                )
-                              : Container(
-                                  key: const ValueKey('lock'),
-                                  padding: const EdgeInsets.all(18),
-                                  decoration: BoxDecoration(
-                                    color: primaryRed.withOpacity(0.08),
-                                    shape: BoxShape.circle,
-                                  ),
-                                  child: const Icon(
-                                    Icons.lock_rounded,
-                                    color: primaryRed,
-                                    size: 40,
-                                  ),
-                                ),
-                        ),
-
-                        const SizedBox(height: 20),
-
-                        AnimatedSwitcher(
-                          duration: const Duration(milliseconds: 300),
-                          child: _isSuccess
-                              ? const Text(
-                                  'MPIN Created!',
-                                  key: ValueKey('t_success'),
-                                  style: TextStyle(
-                                    fontSize: 24,
-                                    fontWeight: FontWeight.w800,
-                                    color: Color(0xFF22C55E),
-                                    letterSpacing: -0.4,
-                                  ),
-                                )
-                              : Text(
-                                  _step == 1 ? 'Create MPIN' : 'Confirm MPIN',
-                                  key: ValueKey('t_$_step'),
-                                  style: const TextStyle(
-                                    fontSize: 24,
-                                    fontWeight: FontWeight.w800,
-                                    color: _textColor,
-                                    letterSpacing: -0.4,
-                                  ),
-                                ),
-                        ),
-
-                        const SizedBox(height: 8),
-
-                        AnimatedSwitcher(
-                          duration: const Duration(milliseconds: 300),
-                          child: _isSuccess
-                              ? const Text(
-                                  'Your MPIN has been set.\nRedirecting to dashboard...',
-                                  key: ValueKey('s_success'),
-                                  textAlign: TextAlign.center,
-                                  style: TextStyle(
-                                    color: _secondaryText,
-                                    fontSize: 13,
-                                    height: 1.5,
-                                  ),
-                                )
-                              : Text(
-                                  _step == 1
-                                      ? 'Set a 4-digit MPIN to secure\nyour transactions'
-                                      : 'Re-enter your MPIN to confirm',
-                                  key: ValueKey('s_$_step'),
-                                  textAlign: TextAlign.center,
-                                  style: const TextStyle(
-                                    color: _secondaryText,
-                                    fontSize: 13,
-                                    height: 1.5,
-                                  ),
-                                ),
-                        ),
-
-                        const SizedBox(height: 24),
-
-                        if (!_isSuccess)
-                          Row(
-                            mainAxisAlignment: MainAxisAlignment.center,
-                            children: [
-                              GestureDetector(
-                                onTap: _isLoading
-                                    ? null
-                                    : () {
-                                        if (_step == 2) {
-                                          setState(() {
-                                            _step = 1;
-                                            _confirmMpin = '';
-                                            _hasError = false;
-                                            _errorMessage = '';
-                                          });
-                                        }
-                                      },
-                                child: _StepDot(
-                                  active: _step == 1,
-                                  done: _step > 1,
-                                ),
-                              ),
-                              const SizedBox(width: 8),
-                              _StepDot(active: _step == 2),
-                            ],
                           ),
 
-                        if (_step == 2 && !_isSuccess && !_isLoading) ...[
-                          const SizedBox(height: 10),
-                          GestureDetector(
-                            onTap: () {
-                              setState(() {
-                                _step = 1;
-                                _confirmMpin = '';
-                                _hasError = false;
-                                _errorMessage = '';
-                              });
-                            },
-                            child: const Text(
-                              "Change new MPIN",
-                              style: TextStyle(
+                          const SizedBox(height: 20),
+
+                          AnimatedSwitcher(
+                            duration: const Duration(milliseconds: 300),
+                            child: _isSuccess
+                                ? const Text(
+                                    'MPIN Created!',
+                                    key: ValueKey('t_success'),
+                                    style: TextStyle(
+                                      fontSize: 24,
+                                      fontWeight: FontWeight.w800,
+                                      color: Color(0xFF22C55E),
+                                      letterSpacing: -0.4,
+                                    ),
+                                  )
+                                : Text(
+                                    _step == 1 ? 'Create MPIN' : 'Confirm MPIN',
+                                    key: ValueKey('t_$_step'),
+                                    style: const TextStyle(
+                                      fontSize: 24,
+                                      fontWeight: FontWeight.w800,
+                                      color: _textColor,
+                                      letterSpacing: -0.4,
+                                    ),
+                                  ),
+                          ),
+
+                          const SizedBox(height: 8),
+
+                          AnimatedSwitcher(
+                            duration: const Duration(milliseconds: 300),
+                            child: _isSuccess
+                                ? const Text(
+                                    'Your MPIN has been set.\nRedirecting to dashboard...',
+                                    key: ValueKey('s_success'),
+                                    textAlign: TextAlign.center,
+                                    style: TextStyle(
+                                      color: _secondaryText,
+                                      fontSize: 13,
+                                      height: 1.5,
+                                    ),
+                                  )
+                                : Text(
+                                    _step == 1
+                                        ? 'Set a 4-digit MPIN to secure\nyour transactions'
+                                        : 'Re-enter your MPIN to confirm',
+                                    key: ValueKey('s_$_step'),
+                                    textAlign: TextAlign.center,
+                                    style: const TextStyle(
+                                      color: _secondaryText,
+                                      fontSize: 13,
+                                      height: 1.5,
+                                    ),
+                                  ),
+                          ),
+
+                          const SizedBox(height: 24),
+
+                          if (!_isSuccess)
+                            Row(
+                              mainAxisAlignment: MainAxisAlignment.center,
+                              children: [
+                                GestureDetector(
+                                  onTap: _isLoading
+                                      ? null
+                                      : () {
+                                          if (_step == 2) {
+                                            setState(() {
+                                              _step = 1;
+                                              _confirmMpin = '';
+                                              _hasError = false;
+                                              _errorMessage = '';
+                                            });
+                                          }
+                                        },
+                                  child: _StepDot(
+                                    active: _step == 1,
+                                    done: _step > 1,
+                                  ),
+                                ),
+                                const SizedBox(width: 8),
+                                _StepDot(active: _step == 2),
+                              ],
+                            ),
+
+                          if (_step == 2 && !_isSuccess && !_isLoading) ...[
+                            const SizedBox(height: 10),
+                            GestureDetector(
+                              onTap: () {
+                                setState(() {
+                                  _step = 1;
+                                  _confirmMpin = '';
+                                  _hasError = false;
+                                  _errorMessage = '';
+                                });
+                              },
+                              child: const Text(
+                                "Change new MPIN",
+                                style: TextStyle(
+                                  color: primaryRed,
+                                  fontSize: 13,
+                                  fontWeight: FontWeight.w600,
+                                ),
+                              ),
+                            ),
+                          ],
+
+                          const SizedBox(height: 24),
+
+                          Row(
+                            mainAxisAlignment: MainAxisAlignment.center,
+                            children: List.generate(4, (i) {
+                              final filled = i < _currentPin.length;
+                              return AnimatedContainer(
+                                duration: const Duration(milliseconds: 150),
+                                margin: const EdgeInsets.symmetric(
+                                  horizontal: 10,
+                                ),
+                                width: 18,
+                                height: 18,
+                                decoration: BoxDecoration(
+                                  shape: BoxShape.circle,
+                                  color: _isSuccess
+                                      ? const Color(0xFF22C55E)
+                                      : (filled
+                                            ? (_hasError
+                                                  ? primaryRed
+                                                  : primaryRed)
+                                            : const Color(0xFFECECEC)),
+                                  border: Border.all(
+                                    color: _hasError && filled
+                                        ? primaryRed.withOpacity(0.3)
+                                        : Colors.transparent,
+                                    width: 2,
+                                  ),
+                                ),
+                              );
+                            }),
+                          ),
+
+                          if (_hasError) ...[
+                            const SizedBox(height: 14),
+                            Text(
+                              _errorMessage,
+                              textAlign: TextAlign.center,
+                              style: const TextStyle(
                                 color: primaryRed,
-                                fontSize: 13,
+                                fontSize: 12,
                                 fontWeight: FontWeight.w600,
                               ),
                             ),
-                          ),
-                        ],
+                          ],
 
-                        const SizedBox(height: 24),
+                          const Spacer(),
 
-                        Row(
-                          mainAxisAlignment: MainAxisAlignment.center,
-                          children: List.generate(4, (i) {
-                            final filled = i < _currentPin.length;
-                            return AnimatedContainer(
-                              duration: const Duration(milliseconds: 150),
-                              margin: const EdgeInsets.symmetric(
-                                horizontal: 10,
-                              ),
-                              width: 18,
-                              height: 18,
-                              decoration: BoxDecoration(
-                                shape: BoxShape.circle,
-                                color: _isSuccess
-                                    ? const Color(0xFF22C55E)
-                                    : (filled
-                                          ? (_hasError
-                                                ? primaryRed
-                                                : primaryRed)
-                                          : const Color(0xFFECECEC)),
-                                border: Border.all(
-                                  color: _hasError && filled
-                                      ? primaryRed.withOpacity(0.3)
-                                      : Colors.transparent,
-                                  width: 2,
+                          if (_isLoading) ...[
+                            const SizedBox(
+                              height: 28,
+                              width: 28,
+                              child: CircularProgressIndicator(
+                                strokeWidth: 2.5,
+                                valueColor: AlwaysStoppedAnimation<Color>(
+                                  primaryRed,
                                 ),
                               ),
-                            );
-                          }),
-                        ),
-
-                        if (_hasError) ...[
-                          const SizedBox(height: 14),
-                          Text(
-                            _errorMessage,
-                            textAlign: TextAlign.center,
-                            style: const TextStyle(
-                              color: primaryRed,
-                              fontSize: 12,
-                              fontWeight: FontWeight.w600,
                             ),
-                          ),
-                        ],
-
-                        const Spacer(),
-
-                        if (_isLoading) ...[
-                          const SizedBox(
-                            height: 28,
-                            width: 28,
-                            child: CircularProgressIndicator(
-                              strokeWidth: 2.5,
-                              valueColor: AlwaysStoppedAnimation<Color>(
-                                primaryRed,
+                            const SizedBox(height: 16),
+                            const Text(
+                              'Setting MPIN...',
+                              style: TextStyle(
+                                color: _secondaryText,
+                                fontSize: 14,
+                                fontWeight: FontWeight.w500,
                               ),
                             ),
-                          ),
-                          const SizedBox(height: 16),
-                          const Text(
-                            'Setting MPIN...',
-                            style: TextStyle(
-                              color: _secondaryText,
-                              fontSize: 14,
-                              fontWeight: FontWeight.w500,
-                            ),
-                          ),
-                          const Spacer(),
-                          const SizedBox(height: 24),
-                        ] else if (!_isSuccess) ...[
-                          _buildKeypad(),
-                          const SizedBox(height: 24),
-                        ] else ...[
-                          SizedBox(
-                            height: 20,
-                            width: 20,
-                            child: CircularProgressIndicator(
-                              strokeWidth: 2.5,
-                              valueColor: AlwaysStoppedAnimation<Color>(
-                                const Color(0xFF22C55E),
+                            const Spacer(),
+                            const SizedBox(height: 24),
+                          ] else if (!_isSuccess) ...[
+                            _buildKeypad(),
+                            const SizedBox(height: 24),
+                          ] else ...[
+                            SizedBox(
+                              height: 20,
+                              width: 20,
+                              child: CircularProgressIndicator(
+                                strokeWidth: 2.5,
+                                valueColor: AlwaysStoppedAnimation<Color>(
+                                  const Color(0xFF22C55E),
+                                ),
                               ),
                             ),
-                          ),
-                          const SizedBox(height: 24),
+                            const SizedBox(height: 24),
+                          ],
                         ],
-                      ],
+                      ),
                     ),
                   ),
                 ),
-              ),
-            );
-          },
+              );
+            },
+          ),
         ),
       ),
-    ),
-  );
-}
+    );
+  }
 
   Widget _buildKeypad() {
     return Center(

@@ -86,6 +86,7 @@ class ProfilescreenView extends GetView<ProfilescreenController> {
                         Obx(
                           () => GestureDetector(
                             behavior: HitTestBehavior.opaque,
+
                             // onTap: controller.isUploadingImage.value
                             //     ? null
                             //     : () => controller.uploadProfilePicture(),
@@ -325,7 +326,7 @@ class ProfilescreenView extends GetView<ProfilescreenController> {
                   onTap: () => ProfileInfoSheets.openPolicyWebView(
                     title: "Terms & Conditions",
                     policyUrl:
-                        "https://transcorpint.com/ppi-policies-and-tc-mobile?search=terms",
+                        "https://transcorpint.com/ppi-policies-and-tc-mobile",
                   ),
                 ),
                 _buildDivider(context),
@@ -336,7 +337,7 @@ class ProfilescreenView extends GetView<ProfilescreenController> {
                   onTap: () => ProfileInfoSheets.openPolicyWebView(
                     title: "Privacy Policy",
                     policyUrl:
-                        "https://transcorpint.com/ppi-policies-and-tc-mobile?search=privacy",
+                        "https://transcorpint.com/ppi-policies-and-tc-mobile",
                   ),
                 ),
               ],

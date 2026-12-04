@@ -19,10 +19,24 @@ class TransactiondetailsView extends StatelessWidget {
         ? Map<String, dynamic>.from(Get.arguments as Map)
         : {};
     final tx = args["tx"] is Map ? args["tx"] as Map : {};
+    final rawItem = tx["rawItem"] is Map ? tx["rawItem"] as Map : {};
 
-    final String name = (tx["name"]?.toString() ?? "Payment Reference")
-        .safeUtf16();
-    final String date = (tx["date"]?.toString() ?? "Today").safeUtf16();
+    final String name =
+        isW2WGeneralNcmc(
+          transactionType: tx["transactionType"] ?? rawItem["transactionType"],
+          yourWallet: tx["yourWallet"] ?? rawItem["yourWallet"],
+        )
+        ? "General to NCMC"
+        : formatTransactionDescription(
+            tx["name"] ?? tx["title"] ?? "Payment Reference",
+          );
+    final String rawTxDate = tx["date"]?.toString().trim() ?? "";
+    final String rawTxSubtitle = tx["subtitle"]?.toString().trim() ?? "";
+    final String date =
+        (rawTxDate.isNotEmpty
+                ? rawTxDate
+                : (rawTxSubtitle.isNotEmpty ? rawTxSubtitle : "Today"))
+            .safeUtf16();
     // final double amountValue = (tx["amount"] as num?)?.toDouble().abs() ?? 0.0;
     final double amountValue =
         (double.tryParse(
@@ -80,8 +94,6 @@ class TransactiondetailsView extends StatelessWidget {
       mainCircleIcon = Icons.check_rounded;
     }
 
-    final rawItem = tx["rawItem"] is Map ? tx["rawItem"] as Map : {};
-
     // 1. Reference ID (use txRef key)
     final String refId =
         (tx["txRef"] ??
@@ -110,14 +122,13 @@ class TransactiondetailsView extends StatelessWidget {
         : (isCredit ? "Credit" : "Debit");
 
     // 3. description
-    final String rawDescription =
-        (tx["description"] ??
-                rawItem["description"] ??
-                rawItem["narration"] ??
-                rawItem["remarks"] ??
-                "")
-            .toString()
-            .trim();
+    final String rawDescription = formatTransactionDescription(
+      tx["description"] ??
+          rawItem["description"] ??
+          rawItem["narration"] ??
+          rawItem["remarks"] ??
+          "",
+    );
     final String displayDescription = rawDescription.isNotEmpty
         ? rawDescription
         : name;
@@ -236,7 +247,7 @@ class TransactiondetailsView extends StatelessWidget {
 
               // Amount
               Text(
-                "${isCredit ? '+' : '-'}₹ ${amountValue.toStringAsFixed(2)}",
+                "${isCredit ? '+' : '-'} ₹ ${amountValue.toStringAsFixed(2)}",
                 style: TextStyle(
                   color: Colors.black,
                   fontSize: context.responsive(32),
@@ -365,17 +376,17 @@ class TransactiondetailsView extends StatelessWidget {
                     // ),
 
                     // 6. source
-                    _buildDetailRow(
-                      context,
-                      imageAsset: "assets/receipt_source.svg",
-                      label: "Source",
-                      value: displaySource,
-                    ),
-                    Divider(
-                      height: 1,
-                      color: Colors.grey.shade100,
-                      thickness: 1,
-                    ),
+                    // _buildDetailRow(
+                    //   context,
+                    //   imageAsset: "assets/receipt_source.svg",
+                    //   label: "Source",
+                    //   value: displaySource,
+                    // ),
+                    // Divider(
+                    //   height: 1,
+                    //   color: Colors.grey.shade100,
+                    //   thickness: 1,
+                    // ),
 
                     // 7. Date & time
                     _buildDetailRow(

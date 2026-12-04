@@ -1026,14 +1026,14 @@ class SendmoneyView extends GetView<SendmoneyController> {
                 border: Border.all(color: const Color(0xFFBFDBFE), width: 2),
               ),
               child: const Icon(
-                Icons.ac_unit_rounded,
+                Icons.lock_outline_rounded,
                 size: 48,
                 color: Color(0xFF2563EB),
               ),
             ),
             const SizedBox(height: 24),
             const Text(
-              "Card is Frozen",
+              "Card is Locked",
               style: TextStyle(
                 fontSize: 20,
                 fontWeight: FontWeight.bold,
@@ -1042,7 +1042,7 @@ class SendmoneyView extends GetView<SendmoneyController> {
             ),
             const SizedBox(height: 12),
             const Text(
-              "Your card is currently frozen. Send Money (Wallet-to-Wallet transfer) is temporarily disabled while your card is frozen.\n\nPlease unfreeze your card to resume money transfers.",
+              "Your card is currently LOCKED. Send Money (Wallet-to-Wallet transfer) is temporarily disabled while your card is LOCKED.\n\nPlease unlock your card to resume money transfers.",
               textAlign: TextAlign.center,
               style: TextStyle(
                 fontSize: 14,
@@ -1055,7 +1055,9 @@ class SendmoneyView extends GetView<SendmoneyController> {
               width: double.infinity,
               height: 50,
               child: ElevatedButton(
-                onPressed: () => Get.toNamed("/managecard"),
+                onPressed: () => Get.toNamed("/managecard")?.then((_) {
+                  controller.checkCardStatus();
+                }),
                 style: ElevatedButton.styleFrom(
                   backgroundColor: const Color(0xFF2563EB),
                   foregroundColor: Colors.white,
@@ -1065,7 +1067,7 @@ class SendmoneyView extends GetView<SendmoneyController> {
                   elevation: 0,
                 ),
                 child: const Text(
-                  "Manage Card / Unfreeze",
+                  "Manage Card / Unlock",
                   style: TextStyle(fontSize: 16, fontWeight: FontWeight.bold),
                 ),
               ),

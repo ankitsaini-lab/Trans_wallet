@@ -170,7 +170,59 @@ class ContactSupportScreenView extends GetView<ContactSupportScreenController> {
                 ),
               ),
 
-              // 4. Need More Help Card
+              // 4. Report Unauthorised Transaction Card
+              _buildSupportCard(
+                context,
+                iconBgColor: const Color(0xFFFEE2E2),
+                icon: Icons.report_problem_rounded,
+                iconColor: const Color(0xFFDC2626),
+                title: "Report Unauthorised Transaction",
+                subtitle: "PPI Card Instrument Issue",
+                note: "To report an unauthorised transaction.",
+                // linkUrl:
+                //     "https://ppi.transcorpint.com/report-issue-for-ppi-card-instrument",
+                onTap: () => _launchExternalUrl(
+                  "https://ppi.transcorpint.com/report-issue-for-ppi-card-instrument",
+                ),
+                onIconTap: () => _launchExternalUrl(
+                  "https://ppi.transcorpint.com/report-issue-for-ppi-card-instrument",
+                ),
+                trailing: Row(
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    IconButton(
+                      onPressed: () {
+                        _copyText(
+                          context,
+                          "https://ppi.transcorpint.com/report-issue-for-ppi-card-instrument",
+                          "Report URL",
+                        );
+                      },
+                      icon: const Icon(
+                        Icons.copy_rounded,
+                        color: Color(0xFF64748B),
+                        size: 20,
+                      ),
+                      splashRadius: 20,
+                      tooltip: "Copy URL",
+                    ),
+                    IconButton(
+                      onPressed: () => _launchExternalUrl(
+                        "https://ppi.transcorpint.com/report-issue-for-ppi-card-instrument",
+                      ),
+                      icon: const Icon(
+                        Icons.arrow_outward_rounded,
+                        color: Color(0xFFDC2626),
+                        size: 22,
+                      ),
+                      splashRadius: 20,
+                      tooltip: "Open URL",
+                    ),
+                  ],
+                ),
+              ),
+
+              // 5. Need More Help Card
               Container(
                 width: double.infinity,
                 margin: EdgeInsets.only(
@@ -238,6 +290,7 @@ class ContactSupportScreenView extends GetView<ContactSupportScreenController> {
     required String title,
     required String subtitle,
     required String note,
+    String? linkUrl,
     String? copyValue,
     VoidCallback? onTap,
     VoidCallback? onIconTap,
@@ -355,6 +408,23 @@ class ContactSupportScreenView extends GetView<ContactSupportScreenController> {
                     height: 1.4,
                   ),
                 ),
+                if (linkUrl != null) ...[
+                  SizedBox(height: context.responsive(6)),
+                  GestureDetector(
+                    onTap: () => _launchExternalUrl(linkUrl),
+                    child: Text(
+                      linkUrl,
+                      style: TextStyle(
+                        fontSize: context.responsive(12.5),
+                        color: const Color(0xFF0284C7),
+                        fontWeight: FontWeight.w600,
+                        decoration: TextDecoration.underline,
+                        decorationColor: const Color(0xFF0284C7),
+                        height: 1.4,
+                      ),
+                    ),
+                  ),
+                ],
               ],
             ),
           ),
@@ -381,7 +451,9 @@ class ContactSupportScreenView extends GetView<ContactSupportScreenController> {
           if (Get.context != null) {
             _copyText(Get.context!, cleanNumber, "Helpline number");
           }
-          AppSnackbar.info("Could not open dialer. Number copied to clipboard.");
+          AppSnackbar.info(
+            "Could not open dialer. Number copied to clipboard.",
+          );
         }
       }
     } catch (e) {
@@ -393,7 +465,9 @@ class ContactSupportScreenView extends GetView<ContactSupportScreenController> {
     } finally {
       if (Get.isRegistered<AppLockService>()) {
         Future.delayed(const Duration(seconds: 2), () {
-          AppLockService.to.finishExternalFlow(ExternalFlowType.externalBrowser);
+          AppLockService.to.finishExternalFlow(
+            ExternalFlowType.externalBrowser,
+          );
         });
       }
     }
@@ -420,7 +494,9 @@ class ContactSupportScreenView extends GetView<ContactSupportScreenController> {
           if (Get.context != null) {
             _copyText(Get.context!, emailAddress, "Support email");
           }
-          AppSnackbar.info("Could not open email app. Email copied to clipboard.");
+          AppSnackbar.info(
+            "Could not open email app. Email copied to clipboard.",
+          );
         }
       }
     } catch (e) {
@@ -432,7 +508,9 @@ class ContactSupportScreenView extends GetView<ContactSupportScreenController> {
     } finally {
       if (Get.isRegistered<AppLockService>()) {
         Future.delayed(const Duration(seconds: 2), () {
-          AppLockService.to.finishExternalFlow(ExternalFlowType.externalBrowser);
+          AppLockService.to.finishExternalFlow(
+            ExternalFlowType.externalBrowser,
+          );
         });
       }
     }
@@ -456,7 +534,9 @@ class ContactSupportScreenView extends GetView<ContactSupportScreenController> {
       );
       if (!launched) {
         if (Get.isRegistered<AppLockService>()) {
-          AppLockService.to.finishExternalFlow(ExternalFlowType.externalBrowser);
+          AppLockService.to.finishExternalFlow(
+            ExternalFlowType.externalBrowser,
+          );
         }
         AppSnackbar.error("Could not open browser for $urlString");
       }

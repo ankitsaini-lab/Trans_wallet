@@ -55,9 +55,10 @@ class SendMoneyPasswordController extends GetxController {
       }
       note = args['note']?.toString() ?? '';
       paymentMethod = args['paymentMethod']?.toString();
-      paymentSource = args['paymentSource']?.toString() ??
-          args['paymentMode']?.toString();
-      senderUpi = args['senderUpi']?.toString() ??
+      paymentSource =
+          args['paymentSource']?.toString() ?? args['paymentMode']?.toString();
+      senderUpi =
+          args['senderUpi']?.toString() ??
           args['upiId']?.toString() ??
           args['vpa']?.toString();
     }
@@ -121,7 +122,8 @@ class SendMoneyPasswordController extends GetxController {
 
       if (result.success) {
         // ALWAYS verify against the live MPIN API inside so user CANNOT access or send funds if MPIN is locked!
-        final savedMpin = box.read<String>('saved_mpin') ??
+        final savedMpin =
+            box.read<String>('saved_mpin') ??
             box.read<String>('remembered_mpin') ??
             box.read('mpin')?.toString();
 
@@ -172,7 +174,8 @@ class SendMoneyPasswordController extends GetxController {
     }
 
     // Resolve user's registered phone number from storage
-    final rawPhone = box.read<String>('mobileNumber') ??
+    final rawPhone =
+        box.read<String>('mobileNumber') ??
         box.read<String>('phone') ??
         box.read<String>('remembered_phone') ??
         box.read<String>('user_mobile');
@@ -180,7 +183,9 @@ class SendMoneyPasswordController extends GetxController {
     String userPhone = '';
     if (rawPhone != null && rawPhone.toString().isNotEmpty) {
       final clean = rawPhone.toString().replaceAll(RegExp(r'\D'), '');
-      userPhone = clean.length > 10 ? clean.substring(clean.length - 10) : clean;
+      userPhone = clean.length > 10
+          ? clean.substring(clean.length - 10)
+          : clean;
     }
 
     if (Get.isRegistered<ApiService>()) {
@@ -211,7 +216,9 @@ class SendMoneyPasswordController extends GetxController {
           return;
         }
       } catch (e) {
-        developer.log('[SendMoneyPasswordController] MPIN verification error: $e');
+        developer.log(
+          '[SendMoneyPasswordController] MPIN verification error: $e',
+        );
         HapticFeedback.heavyImpact();
         isLoading.value = false;
         isError.value = true;
@@ -222,7 +229,8 @@ class SendMoneyPasswordController extends GetxController {
       }
     } else {
       // Local fallback if phone number is not available in storage
-      final String? savedMpin = box.read<String>('saved_mpin') ??
+      final String? savedMpin =
+          box.read<String>('saved_mpin') ??
           box.read('mpin')?.toString() ??
           box.read('remembered_mpin')?.toString() ??
           box.read('tx_pin')?.toString();
@@ -245,7 +253,9 @@ class SendMoneyPasswordController extends GetxController {
       try {
         await _performTransfer();
       } catch (e) {
-        developer.log('[SendMoneyPasswordController] Error executing transfer: $e');
+        developer.log(
+          '[SendMoneyPasswordController] Error executing transfer: $e',
+        );
         isLoading.value = false;
         isError.value = true;
         errorMessage.value = "Transfer error. Please try again.";
@@ -285,11 +295,11 @@ class SendMoneyPasswordController extends GetxController {
         box.read('is_frozen') == true) {
       isLoading.value = false;
       AppSnackbar.error(
-        "Your card is currently frozen. Transfers are disabled while the card is frozen.",
-        title: "Card Frozen",
+        "Your card is currently LOCKED. Transfers are disabled while the card is LOCKED.",
+        title: "Card Locked",
       );
       isError.value = true;
-      errorMessage.value = "Card is frozen. Cannot transfer money.";
+      errorMessage.value = "Card is Locked. Cannot transfer money.";
       passcode.value = '';
       return;
     }
@@ -311,7 +321,9 @@ class SendMoneyPasswordController extends GetxController {
       statusMessage.value = "Authorizing transfer...";
 
       final idempotencyKey = "C2C${DateTime.now().millisecondsSinceEpoch}";
-      final description = note.isNotEmpty ? note : "Customer to customer transfer";
+      final description = note.isNotEmpty
+          ? note
+          : "Customer to customer transfer";
 
       final res = await ApiService.to.transferC2C(
         toMobileNumber: toMobileNumber,
@@ -395,7 +407,8 @@ class SendMoneyPasswordController extends GetxController {
             },
           );
         } else {
-          final msg = res['message'] ??
+          final msg =
+              res['message'] ??
               res['apiMessage'] ??
               "Transfer failed. Please try again.";
           AppSnackbar.error(msg);

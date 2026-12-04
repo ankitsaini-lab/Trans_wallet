@@ -16,6 +16,7 @@ class ManagecardView extends GetView<ManagecardController> {
     if (!Get.isRegistered<ManagecardController>()) {
       Get.put(ManagecardController());
     }
+    controller.checkKycStatus();
     return Scaffold(
       backgroundColor: Colors.transparent,
       appBar: AppBar(
@@ -118,8 +119,8 @@ class ManagecardView extends GetView<ManagecardController> {
                                     ? "assets/freezecard.svg"
                                     : "assets/unfreezedcard.svg",
                                 label: controller.isCardBlocked.value
-                                    ? "Unfreeze"
-                                    : "Freeze card",
+                                    ? "Unlock"
+                                    : "Lock card",
                                 onTap: controller.showFreezeCardBottomSheet,
                               ),
                             ),
@@ -169,16 +170,20 @@ class ManagecardView extends GetView<ManagecardController> {
                                       controller.atm,
                                       "assets/ordernewcard.svg",
                                       true,
-                                      maxLimit: 10000,
-                                      isAvailable: !controller.isVirtualCard,
-                                      disabledReason: "Physical card only",
+                                      maxLimit: controller.maxLimitFor("ATM"),
+                                      isAvailable: controller.isAtmAvailable,
+                                      disabledReason: !controller.isFullKyc.value
+                                          ? "Full KYC only"
+                                          : "Physical card only",
+                                      onDisabledTap:
+                                          controller.showAtmDisabledMessage,
                                     ),
                                     featureTile(
                                       "POS",
                                       controller.pos,
                                       "assets/pos.svg",
                                       true,
-                                      maxLimit: 200000,
+                                      maxLimit: controller.maxLimitFor("POS"),
                                       isAvailable: !controller.isVirtualCard,
                                       disabledReason: "Physical card only",
                                     ),
@@ -187,14 +192,16 @@ class ManagecardView extends GetView<ManagecardController> {
                                       controller.ecom,
                                       "assets/ecom.svg",
                                       true,
-                                      maxLimit: 200000,
+                                      maxLimit: controller.maxLimitFor("ECOM"),
                                     ),
                                     featureTile(
                                       "Contactless",
                                       controller.contactless,
                                       "assets/contactless.svg",
                                       true,
-                                      maxLimit: 200000,
+                                      maxLimit: controller.maxLimitFor(
+                                        "Contactless",
+                                      ),
                                       isLast: true,
                                       isAvailable: !controller.isVirtualCard,
                                       disabledReason: "Physical card only",

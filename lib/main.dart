@@ -53,6 +53,7 @@ import 'package:transwallet/products/minKYCScreen/minkycScreen_Controller.dart';
 import 'package:transwallet/products/Send%20money%20screen/send%20money%20process/sendmoneyProcess_Controller.dart';
 import 'package:transwallet/services/network_service.dart';
 import 'package:transwallet/services/auth_service.dart';
+import 'package:transwallet/services/file_download_service.dart';
 import 'package:transwallet/services/api_service.dart';
 import 'package:transwallet/services/biometric_service.dart';
 import 'package:transwallet/services/app_lock_service.dart';
@@ -85,6 +86,7 @@ Future<void> main() async {
   // Core synchronous service registration (available immediately throughout app)
   Get.put(AuthService());
   Get.put(ApiService());
+  Get.put(FileDownloadService());
   final networkService = Get.put(NetworkService());
   final firebaseService = Get.put(FirebaseService());
   final deepLinkService = Get.put(DeepLinkService());
@@ -96,6 +98,7 @@ Future<void> main() async {
   // are ready on frame 1 for cold-start and background protection.
   await appLockService.init();
   await biometricService.init();
+  await deepLinkService.init();
 
   SystemChrome.setSystemUIOverlayStyle(
     const SystemUiOverlayStyle(
@@ -116,7 +119,6 @@ Future<void> main() async {
   _initAsyncServices(
     networkService: networkService,
     firebaseService: firebaseService,
-    deepLinkService: deepLinkService,
   );
 
   debugPrint(
@@ -128,13 +130,11 @@ Future<void> main() async {
 void _initAsyncServices({
   required NetworkService networkService,
   required FirebaseService firebaseService,
-  required DeepLinkService deepLinkService,
 }) {
   unawaited(
     Future.wait([
       networkService.init(),
       firebaseService.init(),
-      deepLinkService.init(),
     ]).then((_) {
       debugPrint('✅ [Startup] All background services initialized successfully.');
     }).catchError((e, stack) {

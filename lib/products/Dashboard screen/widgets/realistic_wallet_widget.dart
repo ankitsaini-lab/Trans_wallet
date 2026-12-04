@@ -4,13 +4,12 @@ import 'package:lottie/lottie.dart';
 import 'package:get/get.dart';
 import 'package:get_storage/get_storage.dart';
 import 'package:transwallet/services/api_service.dart';
-import 'package:transwallet/products/Dashboard%20screen/widgets/mpin_verify_sheet.dart';
 import 'package:transwallet/products/Dashboard screen/controllers/wallet_card_controller.dart';
 import 'package:transwallet/products/Dashboard screen/dashboardscreen_Controller.dart';
 import 'package:transwallet/products/Dashboard screen/models/wallet_card_model.dart';
 import 'package:transwallet/products/Dashboard screen/widgets/dashboard_skeletons.dart';
 import 'package:transwallet/widgets/premium_visa_card.dart';
- 
+
 import 'package:transwallet/widgets/constsize.dart';
 
 class RealisticWalletWidget extends StatefulWidget {
@@ -28,7 +27,7 @@ class RealisticWalletWidget extends StatefulWidget {
 }
 
 class _RealisticWalletWidgetState extends State<RealisticWalletWidget>
-    with SingleTickerProviderStateMixin { 
+    with SingleTickerProviderStateMixin {
   late AnimationController _animController;
   late Animation<double> _slideAnimation;
 
@@ -112,28 +111,37 @@ class _RealisticWalletWidgetState extends State<RealisticWalletWidget>
     if (_isBalanceRevealed) {
       _autoHideBalance();
     } else {
-      _showMpinSheetForBalance();
+      _revealBalance();
     }
   }
 
   Future<void> _revealBalance() async {
+    setState(() {
+      _isBalanceRevealed = true;
+    });
+
+    _balanceAutoHideTimer?.cancel();
+    _balanceAutoHideTimer = Timer(const Duration(seconds: 5), () {
+      if (mounted) {
+        setState(() {
+          _isBalanceRevealed = false;
+        });
+      }
+    });
+
     if (Get.isRegistered<ApiService>()) {
-      await ApiService.to.fetchWalletBalance();
-    }
-
-    if (mounted) {
-      setState(() {
-        _isBalanceRevealed = true;
-      });
-
-      _balanceAutoHideTimer?.cancel();
-      _balanceAutoHideTimer = Timer(const Duration(seconds: 5), () {
-        if (mounted) {
-          setState(() {
-            _isBalanceRevealed = false;
-          });
-        }
-      });
+      final res = await ApiService.to.fetchWalletBalance();
+      if (res != null &&
+          res['balance'] != null &&
+          Get.isRegistered<DashboardscreenController>()) {
+        final num parsed = res['balance'] is num
+            ? res['balance'] as num
+            : num.tryParse(res['balance'].toString()) ?? 0;
+        Get.find<DashboardscreenController>().totalBalance.value = parsed;
+      }
+      if (mounted) {
+        setState(() {});
+      }
     }
   }
 
@@ -142,18 +150,6 @@ class _RealisticWalletWidgetState extends State<RealisticWalletWidget>
     setState(() {
       _isBalanceRevealed = false;
     });
-  }
-
-  Future<void> _showMpinSheetForBalance() async {
-    Get.bottomSheet(
-      MpinVerifySheet(
-        onSuccess: _revealBalance,
-        title: "Enter MPIN to View Balance",
-        subtitle: "For your security, enter your 4-digit MPIN",
-      ),
-      isScrollControlled: true,
-      backgroundColor: Colors.transparent,
-    );
   }
 
   @override
@@ -299,28 +295,60 @@ class _RealisticWalletWidgetState extends State<RealisticWalletWidget>
                         );
                       }
 
-                    stackLayers.add(
-                      Positioned(
-                        bottom: context.responsive(45),
-                        left: 0,
-                        right: 0,
-                        child: IgnorePointer(
-                          child: Padding(
-                            padding: EdgeInsets.symmetric(
-                              horizontal: context.responsive(20),
-                              vertical: context.responsive(10),
+                      stackLayers.add(
+                        Positioned(
+                          bottom: context.responsive(45),
+                          left: 0,
+                          right: 0,
+                          child: IgnorePointer(
+                            child: Padding(
+                              padding: EdgeInsets.symmetric(
+                                horizontal: context.responsive(20),
+                                vertical: context.responsive(10),
+                              ),
+                              child: Container(
+                                decoration: BoxDecoration(
+                                  boxShadow: [
+                                    BoxShadow(
+                                      color: const Color.fromRGBO(
+                                        0,
+                                        0,
+                                        0,
+                                        0.40,
+                                      ),
+
+                                      blurRadius: 35,
+
+                                      offset: const Offset(0, 2),
+                                    ),
+                                  ],
+                                ),
+                                child: Image.asset(
+                                  'assets/ChatGPT Image Aug 10, 2026, 12_42_26 PM.png',
+                                  fit: BoxFit.contain,
+                                ),
+                              ),
                             ),
+                          ),
+                        ),
+                      );
+                      stackLayers.add(
+                        Positioned(
+                          bottom: context.responsive(45),
+                          left: 0,
+                          right: 0,
+                          child: IgnorePointer(
                             child: Container(
-                              decoration: BoxDecoration(
-                                boxShadow: [
-                                  BoxShadow(
-                                    color: const Color.fromRGBO(0, 0, 0, 0.40),
+                              decoration: const BoxDecoration(
+                                // boxShadow: [
+                                //   BoxShadow(
+                                //     color: Color.fromRGBO(0, 0, 0, 0.25),
 
-                                    blurRadius: 35,
+                                //     blurRadius: 40,
 
-                                    offset: const Offset(0, 2),
-                                  ),
-                                ],
+                                //     offset: const Offset(0, 2),
+                                //   ),
+                                // ],
                               ),
                               child: Image.asset(
                                 'assets/ChatGPT Image Aug 10, 2026, 12_42_26 PM.png',
@@ -329,161 +357,139 @@ class _RealisticWalletWidgetState extends State<RealisticWalletWidget>
                             ),
                           ),
                         ),
-                      ),
-                    );
-                    stackLayers.add(
-                      Positioned(
-                        bottom: context.responsive(45),
-                        left: 0,
-                        right: 0,
-                        child: IgnorePointer(
-                          child: Container(
-                            decoration: const BoxDecoration(
-                              // boxShadow: [
-                              //   BoxShadow(
-                              //     color: Color.fromRGBO(0, 0, 0, 0.25),
+                      );
 
-                              //     blurRadius: 40,
-
-                              //     offset: const Offset(0, 2),
-                              //   ),
-                              // ],
-                            ),
+                      stackLayers.add(
+                        _buildActiveCard(safeIndex, cards[safeIndex]),
+                      );
+                      stackLayers.add(
+                        Positioned(
+                          bottom: context.responsive(53),
+                          left: 0,
+                          right: 0,
+                          child: IgnorePointer(
                             child: Image.asset(
-                              'assets/ChatGPT Image Aug 10, 2026, 12_42_26 PM.png',
+                              'assets/frontwallet.png',
                               fit: BoxFit.contain,
                             ),
                           ),
                         ),
-                      ),
-                    );
+                      );
 
-                    stackLayers.add(
-                      _buildActiveCard(safeIndex, cards[safeIndex]),
-                    );
-                    stackLayers.add(
-                      Positioned(
-                        bottom: context.responsive(53),
-                        left: 0,
-                        right: 0,
-                        child: IgnorePointer(
-                          child: Image.asset(
-                            'assets/frontwallet.png',
-                            fit: BoxFit.contain,
-                          ),
-                        ),
-                      ),
-                    );
-
-                    stackLayers.add(
-                      Positioned(
-                        bottom: context.responsive(72),
-                        left: 0,
-                        right: 0,
-                        child: Column(
-                          children: [
-                            Text(
-                              "Total Balance",
-                              style: TextStyle(
-                                color: const Color.fromRGBO(255, 255, 255, 1),
-                                fontSize: context.responsive(16),
-                                fontWeight: FontWeight.w500,
-                              ),
-                            ),
-                            SizedBox(height: context.responsive(4)),
-                            GestureDetector(
-                              onTap: _toggleBalance,
-                              behavior: HitTestBehavior.opaque,
-                              child: Row(
-                                mainAxisAlignment: MainAxisAlignment.center,
-                                children: [
-                                  _buildBalanceAmount(),
-                                  SizedBox(width: context.responsive(8)),
-                                  Container(
-                                    decoration: const BoxDecoration(
-                                      color: Color.fromRGBO(255, 255, 255, 0.2),
-                                      shape: BoxShape.circle,
-                                    ),
-                                    child: Padding(
-                                      padding: EdgeInsets.all(
-                                        context.responsive(4.0),
-                                      ),
-                                      child: Icon(
-                                        _isBalanceRevealed
-                                            ? Icons.visibility_off_rounded
-                                            : Icons.visibility_rounded,
-                                        color: Colors.white,
-                                        size: context.responsive(16),
-                                      ),
-                                    ),
-                                  ),
-                                ],
-                              ),
-                            ),
-                            SizedBox(height: context.responsive(4)),
-                          ],
-                        ),
-                      ),
-                    );
-
-                    stackLayers.add(
-                      Positioned(
-                        bottom: 0,
-                        left: 0,
-                        right: 0,
-                        child: GestureDetector(
-                          onTap: () => Get.toNamed('/all_cards'),
-                          child: Center(
-                            child: Container(
-                              padding: EdgeInsets.symmetric(
-                                horizontal: context.responsive(16),
-                                vertical: context.responsive(8),
-                              ),
-                              decoration: BoxDecoration(
-                                color: Colors.black,
-                                borderRadius: BorderRadius.circular(
-                                  context.responsive(20),
+                      stackLayers.add(
+                        Positioned(
+                          bottom: context.responsive(72),
+                          left: 0,
+                          right: 0,
+                          child: Column(
+                            children: [
+                              Text(
+                                "Total Balance",
+                                style: TextStyle(
+                                  color: const Color.fromRGBO(255, 255, 255, 1),
+                                  fontSize: context.responsive(16),
+                                  fontWeight: FontWeight.w500,
                                 ),
                               ),
-                              child: Row(
-                                mainAxisSize: MainAxisSize.min,
-                                mainAxisAlignment: MainAxisAlignment.center,
-                                children: [
-                                  Text(
-                                    "Explore More ",
-                                    style: TextStyle(
-                                      color: Colors.white,
-                                      fontSize: context.responsive(12),
-                                      fontWeight: FontWeight.w600,
+                              SizedBox(height: context.responsive(4)),
+                              GestureDetector(
+                                onTap: _toggleBalance,
+                                behavior: HitTestBehavior.opaque,
+                                child: Row(
+                                  mainAxisAlignment: MainAxisAlignment.center,
+                                  children: [
+                                    _buildBalanceAmount(),
+                                    SizedBox(width: context.responsive(8)),
+                                    Container(
+                                      decoration: const BoxDecoration(
+                                        color: Color.fromRGBO(
+                                          255,
+                                          255,
+                                          255,
+                                          0.2,
+                                        ),
+                                        shape: BoxShape.circle,
+                                      ),
+                                      child: Padding(
+                                        padding: EdgeInsets.all(
+                                          context.responsive(4.0),
+                                        ),
+                                        child: Icon(
+                                          _isBalanceRevealed
+                                              ? Icons.visibility_off_rounded
+                                              : Icons.visibility_rounded,
+                                          color: Colors.white,
+                                          size: context.responsive(16),
+                                        ),
+                                      ),
                                     ),
+                                  ],
+                                ),
+                              ),
+                              SizedBox(height: context.responsive(4)),
+                            ],
+                          ),
+                        ),
+                      );
+
+                      stackLayers.add(
+                        Positioned(
+                          bottom: 0,
+                          left: 0,
+                          right: 0,
+                          child: GestureDetector(
+                            onTap: () => Get.toNamed('/all_cards'),
+                            child: Center(
+                              child: Container(
+                                padding: EdgeInsets.symmetric(
+                                  horizontal: context.responsive(16),
+                                  vertical: context.responsive(8),
+                                ),
+                                decoration: BoxDecoration(
+                                  color: Colors.black,
+                                  borderRadius: BorderRadius.circular(
+                                    context.responsive(20),
                                   ),
-                                  Icon(
-                                    Icons.arrow_forward_ios_outlined,
-                                    color: Colors.white,
-                                    size: context.responsive(12),
-                                  ),
-                                ],
+                                ),
+                                child: Row(
+                                  mainAxisSize: MainAxisSize.min,
+                                  mainAxisAlignment: MainAxisAlignment.center,
+                                  children: [
+                                    Text(
+                                      "Manage Cards", 
+                                      style: TextStyle(
+                                        color: Colors.white,
+                                        fontSize: context.responsive(12),
+                                        fontWeight: FontWeight.w600,
+                                      ),
+                                    ),
+                                    Icon(
+                                      Icons.arrow_forward_ios_outlined,
+                                      color: Colors.white,
+                                      size: context.responsive(12),
+                                    ),
+                                  ],
+                                ),
                               ),
                             ),
                           ),
                         ),
-                      ),
-                    );
+                      );
 
-                    return Stack(
-                      clipBehavior: Clip.none,
-                      children: stackLayers,
-                    );
-                  },
+                      return Stack(
+                        clipBehavior: Clip.none,
+                        children: stackLayers,
+                      );
+                    },
+                  ),
                 ),
               ),
-            ),
-          );
-        });
-      },
-    ),
-  );
-}
+            );
+          });
+        },
+      ),
+    );
+  }
 
   Widget _buildTuckedCard(
     int index,

@@ -10,13 +10,13 @@ import 'package:transwallet/widgets/dob_picker.dart';
 import 'package:transwallet/widgets/textfieldwidget.dart';
 
 class CreateaccountController extends GetxController {
-  var title = ''.obs;
   var firstName = ''.obs;
   var midName = ''.obs;
   var lastName = ''.obs;
   var gender = ''.obs;
   var dob = ''.obs;
-  var hasCode = true.obs;
+  var hasCode = false.obs;
+  final RxnBool hasPhysicalCard = RxnBool(null);
   var kitNumber = ''.obs;
   var cardNumber = ''.obs;
   var email = ''.obs;
@@ -26,6 +26,13 @@ class CreateaccountController extends GetxController {
   var city = ''.obs;
   var state = ''.obs;
   var country = 'India'.obs;
+  var isSameAsPermanent = false.obs;
+  var currentAddress1 = ''.obs;
+  var currentAddress2 = ''.obs;
+  var currentPincode = ''.obs;
+  var currentCity = ''.obs;
+  var currentState = ''.obs;
+  var currentCountry = 'India'.obs;
   final firstNameController = TextEditingController();
   final midNameController = TextEditingController();
   final lastNameController = TextEditingController();
@@ -39,6 +46,13 @@ class CreateaccountController extends GetxController {
   final cityController = TextEditingController();
   final countryController = TextEditingController(text: 'India');
   final isFetchingPincode = false.obs;
+  final currentAddress1Controller = TextEditingController();
+  final currentAddress2Controller = TextEditingController();
+  final currentPincodeController = TextEditingController();
+  final currentStateController = TextEditingController();
+  final currentCityController = TextEditingController();
+  final currentCountryController = TextEditingController(text: 'India');
+  final isFetchingCurrentPincode = false.obs;
 
   var step = 1.obs;
 
@@ -56,17 +70,8 @@ class CreateaccountController extends GetxController {
     box.remove('saved_mpin');
     box.write('reg_middleName', '');
     box.write('middleName', '');
-    final savedTitle = box.read('reg_title') ?? box.read('title');
-    if (savedTitle != null && savedTitle.toString().isNotEmpty) {
-      final clean = savedTitle.toString().replaceAll('.', '').trim();
-      if (clean.isNotEmpty && clean != 'Select') {
-        title.value = clean;
-      } else {
-        title.value = '';
-      }
-    } else {
-      title.value = '';
-    }
+    box.write('reg_title', '');
+    box.write('title', '');
 
     if (firstName.value.isNotEmpty && firstNameController.text.isEmpty) {
       firstNameController.text = firstName.value;
@@ -108,16 +113,119 @@ class CreateaccountController extends GetxController {
     pincodeController.dispose();
     stateController.dispose();
     cityController.dispose();
+    currentAddress1Controller.dispose();
+    currentAddress2Controller.dispose();
+    currentCountryController.dispose();
+    currentPincodeController.dispose();
+    currentStateController.dispose();
+    currentCityController.dispose();
     super.onClose();
   }
 
-  Future<void> fetchPincodeDetails(String pinCodeVal) async {
+  void _copyAddressField(
+    TextEditingController srcCtrl,
+    RxString srcVal,
+    TextEditingController dstCtrl,
+    RxString dstVal,
+  ) {
+    final value = srcCtrl.text.isNotEmpty ? srcCtrl.text : srcVal.value;
+    srcVal.value = value;
+    dstVal.value = value;
+    dstCtrl.value = TextEditingValue(
+      text: value,
+      selection: TextSelection.collapsed(offset: value.length),
+    );
+  }
+
+  void _syncCurrentWithPermanent() {
+    _copyAddressField(
+      address1Controller,
+      address1,
+      currentAddress1Controller,
+      currentAddress1,
+    );
+    _copyAddressField(
+      address2Controller,
+      address2,
+      currentAddress2Controller,
+      currentAddress2,
+    );
+    _copyAddressField(
+      pincodeController,
+      pincode,
+      currentPincodeController,
+      currentPincode,
+    );
+    _copyAddressField(
+      countryController,
+      country,
+      currentCountryController,
+      currentCountry,
+    );
+    _copyAddressField(
+      stateController,
+      state,
+      currentStateController,
+      currentState,
+    );
+    _copyAddressField(cityController, city, currentCityController, currentCity);
+
+    currentAddress1Error.value = '';
+    currentAddress2Error.value = '';
+    currentPincodeError.value = '';
+    currentCountryError.value = '';
+    currentStateError.value = '';
+    currentCityError.value = '';
+  }
+
+  void toggleSameAsPermanent(bool value) {
+    FocusManager.instance.primaryFocus?.unfocus();
+    if (value) {
+      _syncCurrentWithPermanent();
+      isSameAsPermanent.value = true;
+    } else {
+      isSameAsPermanent.value = false;
+      currentAddress1.value = '';
+      currentAddress2.value = '';
+      currentPincode.value = '';
+      currentState.value = '';
+      currentCity.value = '';
+      currentAddress1Controller.clear();
+      currentAddress2Controller.clear();
+      currentPincodeController.clear();
+      currentStateController.clear();
+      currentCityController.clear();
+      currentAddress1Error.value = '';
+      currentAddress2Error.value = '';
+      currentPincodeError.value = '';
+      currentStateError.value = '';
+      currentCityError.value = '';
+    }
+  }
+
+  Future<void> fetchPincodeDetails(
+    String pinCodeVal, {
+    bool isCurrent = false,
+  }) async {
     final cleanPin = pinCodeVal.trim();
     if (cleanPin.length != 6) return;
 
+    final fetchingFlag = isCurrent
+        ? isFetchingCurrentPincode
+        : isFetchingPincode;
+    final pinErr = isCurrent ? currentPincodeError : pincodeError;
+    final targetState = isCurrent ? currentState : state;
+    final targetCity = isCurrent ? currentCity : city;
+    final targetStateCtrl = isCurrent
+        ? currentStateController
+        : stateController;
+    final targetCityCtrl = isCurrent ? currentCityController : cityController;
+    final targetStateErr = isCurrent ? currentStateError : stateError;
+    final targetCityErr = isCurrent ? currentCityError : cityError;
+
     try {
-      isFetchingPincode.value = true;
-      pincodeError.value = '';
+      fetchingFlag.value = true;
+      pinErr.value = '';
 
       final res = await ApiService.to.fetchPincodeDetails(cleanPin);
 
@@ -129,32 +237,35 @@ class CreateaccountController extends GetxController {
             .trim();
 
         if (fetchedState.isNotEmpty) {
-          state.value = fetchedState;
-          stateController.text = fetchedState;
-          stateError.value = '';
+          targetState.value = fetchedState;
+          targetStateCtrl.text = fetchedState;
+          targetStateErr.value = '';
         }
         if (fetchedDistrict.isNotEmpty) {
-          city.value = fetchedDistrict;
-          cityController.text = fetchedDistrict;
-          cityError.value = '';
+          targetCity.value = fetchedDistrict;
+          targetCityCtrl.text = fetchedDistrict;
+          targetCityErr.value = '';
+        }
+        if (!isCurrent && isSameAsPermanent.value) {
+          _syncCurrentWithPermanent();
         }
       } else {
-        pincodeError.value = "Invalid pincode";
+        pinErr.value = "Invalid pincode";
       }
     } catch (e) {
-      pincodeError.value = "Failed to fetch pincode details";
+      pinErr.value = "Failed to fetch pincode details";
     } finally {
-      isFetchingPincode.value = false;
+      fetchingFlag.value = false;
     }
   }
 
-  final titleError = ''.obs;
   final firstNameError = ''.obs;
   final middleNameError = ''.obs;
   final lastNameError = ''.obs;
   final emailError = ''.obs;
   final genderError = ''.obs;
   final dobError = ''.obs;
+  final physicalCardError = ''.obs;
   final kitError = ''.obs;
   final cardError = ''.obs;
 
@@ -165,14 +276,35 @@ class CreateaccountController extends GetxController {
   final stateError = ''.obs;
   final cityError = ''.obs;
 
+  final currentAddress1Error = ''.obs;
+  final currentAddress2Error = ''.obs;
+  final currentPincodeError = ''.obs;
+  final currentCountryError = ''.obs;
+  final currentStateError = ''.obs;
+  final currentCityError = ''.obs;
+
   bool _isValidEmail(String email) {
     return RegExp(
       r'^[a-zA-Z0-9._%+\-]+@[a-zA-Z0-9.\-]+\.[a-zA-Z]{2,}$',
     ).hasMatch(email);
   }
 
-  void toggleCode(bool value) {
+  void setPhysicalCardSelection(bool value) {
+    hasPhysicalCard.value = value;
     hasCode.value = value;
+    physicalCardError.value = "";
+    if (!value) {
+      kitNumber.value = "";
+      cardNumber.value = "";
+      kitNumberController.clear();
+      cardNumberController.clear();
+      kitError.value = "";
+      cardError.value = "";
+    }
+  }
+
+  void toggleCode(bool value) {
+    setPhysicalCardSelection(value);
   }
 
   Widget buildCustomStepper(BuildContext context) {
@@ -320,6 +452,7 @@ class CreateaccountController extends GetxController {
     List<TextInputFormatter>? inpputofrmater,
     TextInputType? keyboardtype,
     bool enabled = true,
+    bool isRequired = true,
   }) {
     return Obx(
       () => CustomTextField(
@@ -331,6 +464,7 @@ class CreateaccountController extends GetxController {
         inputFormatters: inpputofrmater,
         keyboardType: keyboardtype ?? TextInputType.text,
         enabled: enabled,
+        isRequired: isRequired,
       ),
     );
   }
@@ -343,14 +477,31 @@ class CreateaccountController extends GetxController {
     kitNumber.value = kitNumberController.text.trim();
     cardNumber.value = cardNumberController.text.trim();
 
-    titleError.value = (title.value.isEmpty || title.value == 'Select')
-        ? "Title is required"
-        : "";
-    firstNameError.value = firstName.value.isEmpty
-        ? "First Name is required"
-        : "";
-    middleNameError.value = "";
-    lastNameError.value = "";
+    final validNameRegex = RegExp(r'^[a-zA-Z. ]+$');
+    String validateName(
+      String value, {
+      required String label,
+      bool isRequired = false,
+    }) {
+      if (value.isEmpty) {
+        return isRequired ? "$label is required" : "";
+      }
+      if (!validNameRegex.hasMatch(value)) {
+        return "Only letters and . are allowed";
+      }
+      if (value.length > 30) {
+        return "$label must be at most 30 characters";
+      }
+      return "";
+    }
+
+    firstNameError.value = validateName(
+      firstName.value,
+      label: "First Name",
+      isRequired: true,
+    );
+    middleNameError.value = validateName(midName.value, label: "Middle Name");
+    lastNameError.value = validateName(lastName.value, label: "Last Name");
 
     emailError.value = email.value.isEmpty
         ? "Email is required"
@@ -382,6 +533,12 @@ class CreateaccountController extends GetxController {
       }
     }
 
+    if (hasPhysicalCard.value == null) {
+      physicalCardError.value = "Please select Yes or No";
+    } else {
+      physicalCardError.value = "";
+    }
+
     if (hasCode.value) {
       final cleanKit = kitNumber.value.trim();
       if (cleanKit.isEmpty) {
@@ -410,11 +567,13 @@ class CreateaccountController extends GetxController {
     }
 
     bool hasError =
-        titleError.value.isNotEmpty ||
         firstNameError.value.isNotEmpty ||
+        middleNameError.value.isNotEmpty ||
+        lastNameError.value.isNotEmpty ||
         emailError.value.isNotEmpty ||
         genderError.value.isNotEmpty ||
         dobError.value.isNotEmpty ||
+        physicalCardError.value.isNotEmpty ||
         kitError.value.isNotEmpty ||
         cardError.value.isNotEmpty;
 
@@ -424,12 +583,8 @@ class CreateaccountController extends GetxController {
     }
 
     final box = GetStorage();
-    final cleanTitle = title.value.replaceAll('.', '').trim();
-    final titleToSave = (cleanTitle == 'Select' || cleanTitle.isEmpty)
-        ? 'Mr'
-        : cleanTitle;
-    box.write('reg_title', titleToSave);
-    box.write('title', titleToSave);
+    box.write('reg_title', '');
+    box.write('title', '');
     box.write('reg_firstName', firstName.value.trim());
     box.write('reg_middleName', midName.value.trim());
     box.write('middleName', midName.value.trim());
@@ -513,113 +668,70 @@ class CreateaccountController extends GetxController {
     );
   }
 
+  Widget _buildPhysicalCardOption(String label, bool optionValue) {
+    final isSelected = hasPhysicalCard.value == optionValue;
+    return Expanded(
+      child: InkWell(
+        onTap: () => setPhysicalCardSelection(optionValue),
+        borderRadius: BorderRadius.circular(14),
+        child: AnimatedContainer(
+          duration: const Duration(milliseconds: 180),
+          padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 12),
+          decoration: BoxDecoration(
+            color: isSelected
+                ? primaryRed.withValues(alpha: 0.08)
+                : Colors.white,
+            borderRadius: BorderRadius.circular(14),
+            border: Border.all(
+              color: isSelected
+                  ? primaryRed
+                  : (physicalCardError.value.isNotEmpty
+                        ? primaryRed
+                        : Colors.grey.shade300),
+              width: isSelected ? 1.5 : 1.0,
+            ),
+          ),
+          child: Row(
+            children: [
+              Icon(
+                isSelected
+                    ? Icons.radio_button_checked
+                    : Icons.radio_button_off,
+                size: 20,
+                color: isSelected ? primaryRed : Colors.grey.shade500,
+              ),
+              const SizedBox(width: 10),
+              Text(
+                label,
+                style: TextStyle(
+                  fontWeight: FontWeight.w600,
+                  fontSize: 14,
+                  color: isSelected ? primaryRed : Colors.black87,
+                ),
+              ),
+            ],
+          ),
+        ),
+      ),
+    );
+  }
+
   Widget buildStepOene(BuildContext context) {
+    final nameInputFormatters = <TextInputFormatter>[
+      FilteringTextInputFormatter.allow(RegExp(r'[a-zA-Z. ]')),
+      LengthLimitingTextInputFormatter(30),
+    ];
     return Column(
       key: const ValueKey(1),
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
-        const Padding(
-          padding: EdgeInsets.only(left: 4),
-          child: Text(
-            "Title",
-            style: TextStyle(
-              fontWeight: FontWeight.w600,
-              fontSize: 13,
-              color: Colors.black87,
-            ),
-          ),
-        ),
-        height8,
-        Obx(
-          () => Column(
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: [
-              Container(
-                padding: const EdgeInsets.symmetric(
-                  horizontal: 20,
-                  vertical: 4,
-                ),
-                decoration: BoxDecoration(
-                  color: const Color(0xFFFCFCFC),
-                  borderRadius: BorderRadius.circular(30),
-                  border: Border.all(
-                    color: titleError.value.isNotEmpty
-                        ? primaryRed
-                        : Colors.grey.shade200,
-                    width: titleError.value.isNotEmpty ? 1.5 : 1.0,
-                  ),
-                ),
-                child: DropdownButtonHideUnderline(
-                  child: DropdownButton<String>(
-                    isExpanded: true,
-                    value: (title.value == 'Select' || title.value.isEmpty)
-                        ? null
-                        : title.value.replaceAll('.', '').trim(),
-                    hint: Text(
-                      "Select",
-                      style: TextStyle(
-                        color: Colors.grey.shade400,
-                        fontSize: 14,
-                      ),
-                    ),
-                    icon: Icon(
-                      Icons.keyboard_arrow_down_rounded,
-                      color: Colors.grey.shade400,
-                    ),
-                    items: ["Select", "Mr", "Ms", "Mrs"].map((String value) {
-                      return DropdownMenuItem<String>(
-                        value: value,
-                        child: Text(
-                          value,
-                          style: const TextStyle(
-                            fontSize: 14,
-                            fontWeight: FontWeight.w500,
-                          ),
-                        ),
-                      );
-                    }).toList(),
-                    onChanged: (val) {
-                      final box = GetStorage();
-
-                      if (val == null || val == "Select") {
-                        title.value = "";
-                        titleError.value = "";
-                        box.remove('reg_title');
-                        box.remove('title');
-                        return;
-                      }
-
-                      final selected = val.replaceAll('.', '').trim();
-                      title.value = selected;
-                      titleError.value = "";
-
-                      box.write('reg_title', selected);
-                      box.write('title', selected);
-                    },
-                  ),
-                ),
-              ),
-              if (titleError.value.isNotEmpty)
-                Padding(
-                  padding: const EdgeInsets.only(left: 12, top: 6),
-                  child: Text(
-                    titleError.value,
-                    style: const TextStyle(
-                      color: primaryRed,
-                      fontSize: 12,
-                      fontWeight: FontWeight.w600,
-                    ),
-                  ),
-                ),
-            ],
-          ),
-        ),
-        height16,
         buildTextField(
           label: "First Name",
-          hint: "Enter First Name",
+          hint: "Enter First Name as per PAN Card",
           controller: firstNameController,
           errorText: firstNameError,
+          isRequired: true,
+          inpputofrmater: nameInputFormatters,
           onChanged: (v) {
             firstName.value = v;
             if (v.isNotEmpty) firstNameError.value = '';
@@ -629,11 +741,13 @@ class CreateaccountController extends GetxController {
         buildTextField(
           label: "Middle Name",
           hint: "Enter Middle Name",
+          isRequired: false,
           controller: midNameController,
           errorText: middleNameError,
+          inpputofrmater: nameInputFormatters,
           onChanged: (v) {
             midName.value = v;
-            if (v.isNotEmpty) middleNameError.value = '';
+            middleNameError.value = '';
           },
         ),
         height16,
@@ -643,21 +757,35 @@ class CreateaccountController extends GetxController {
           hint: "Enter Last Name",
           controller: lastNameController,
           errorText: lastNameError,
+          isRequired: false,
+          inpputofrmater: nameInputFormatters,
           onChanged: (v) {
             lastName.value = v;
-            if (v.isNotEmpty) lastNameError.value = '';
+            lastNameError.value = '';
           },
         ),
         height16,
         const Padding(
           padding: EdgeInsets.only(left: 4),
-          child: Text(
-            "Gender",
-            style: TextStyle(
-              fontWeight: FontWeight.w600,
-              fontSize: 13,
-              color: Colors.black87,
-            ),
+          child: Wrap(
+            children: [
+              Text(
+                "Gender",
+                style: TextStyle(
+                  fontWeight: FontWeight.w600,
+                  fontSize: 13,
+                  color: Colors.black87,
+                ),
+              ),
+              Text(
+                " *",
+                style: TextStyle(
+                  fontWeight: FontWeight.w600,
+                  fontSize: 13,
+                  color: Colors.red,
+                ),
+              ),
+            ],
           ),
         ),
         height8,
@@ -703,6 +831,7 @@ class CreateaccountController extends GetxController {
           hint: "Enter Email Address",
           controller: emailController,
           errorText: emailError,
+          isRequired: true,
           keyboardtype: TextInputType.emailAddress,
           onChanged: (v) {
             email.value = v;
@@ -720,7 +849,7 @@ class CreateaccountController extends GetxController {
 
         Padding(
           padding: const EdgeInsets.only(left: 4),
-          child: Row(
+          child: Wrap(
             children: const [
               Text(
                 "Date of Birth",
@@ -728,6 +857,14 @@ class CreateaccountController extends GetxController {
                   fontWeight: FontWeight.w600,
                   fontSize: 13,
                   color: Colors.black87,
+                ),
+              ),
+              Text(
+                " *",
+                style: TextStyle(
+                  fontWeight: FontWeight.w600,
+                  fontSize: 13,
+                  color: Colors.red,
                 ),
               ),
             ],
@@ -808,7 +945,7 @@ class CreateaccountController extends GetxController {
                       Icon(
                         Icons.calendar_today_outlined,
                         size: 20,
-                        color: Colors.grey.shade400,
+                        color: primaryRed,
                       ),
                     ],
                   ),
@@ -833,30 +970,51 @@ class CreateaccountController extends GetxController {
         height16,
 
         Obx(
-          () => Row(
+          () => Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
             children: [
-              SizedBox(
-                height: 24,
-                width: 24,
-                child: Checkbox(
-                  activeColor: primaryRed,
-                  checkColor: Colors.white,
-                  shape: RoundedRectangleBorder(
-                    borderRadius: BorderRadius.circular(4),
+              const Padding(
+                padding: EdgeInsets.only(left: 4, bottom: 8),
+                child: Wrap(
+                  children: [
+                    Text(
+                      "Do you have a physical card?",
+                      style: TextStyle(
+                        fontWeight: FontWeight.w600,
+                        fontSize: 13,
+                        color: Colors.black87,
+                      ),
+                    ),
+                    Text(
+                      " *",
+                      style: TextStyle(
+                        fontWeight: FontWeight.w600,
+                        fontSize: 13,
+                        color: Colors.red,
+                      ),
+                    ),
+                  ],
+                ),
+              ),
+              Row(
+                children: [
+                  _buildPhysicalCardOption("Yes", true),
+                  const SizedBox(width: 12),
+                  _buildPhysicalCardOption("No", false),
+                ],
+              ),
+              if (physicalCardError.value.isNotEmpty)
+                Padding(
+                  padding: const EdgeInsets.only(left: 12, top: 6),
+                  child: Text(
+                    physicalCardError.value,
+                    style: const TextStyle(
+                      color: primaryRed,
+                      fontSize: 12,
+                      fontWeight: FontWeight.w600,
+                    ),
                   ),
-                  side: BorderSide(color: Colors.grey.shade300, width: 1.5),
-                  value: hasCode.value,
-                  onChanged: (v) => toggleCode(v ?? false),
                 ),
-              ),
-              const SizedBox(width: 12),
-              InkWell(
-                onTap: () => toggleCode(!hasCode.value),
-                child: const Text(
-                  "I have an activation code",
-                  style: TextStyle(fontWeight: FontWeight.w500, fontSize: 14),
-                ),
-              ),
             ],
           ),
         ),
@@ -870,6 +1028,7 @@ class CreateaccountController extends GetxController {
                   hint: "Enter Kit Number",
                   controller: kitNumberController,
                   enabled: hasCode.value,
+                  isRequired: true,
                   errorText: kitError,
                   keyboardtype: TextInputType.number,
                   inpputofrmater: [
@@ -898,6 +1057,7 @@ class CreateaccountController extends GetxController {
                   label: "Card Number",
                   hint: "Last 4 Digit Of Card",
                   controller: cardNumberController,
+                  isRequired: true,
                   enabled: hasCode.value,
                   errorText: cardError,
                   keyboardtype: TextInputType.number,
@@ -942,14 +1102,46 @@ class CreateaccountController extends GetxController {
     );
   }
 
-  Widget buildStepTwo(BuildContext context) {
+  Widget _buildAddressSection(
+    BuildContext context, {
+    required String heading,
+    required String address1Hint,
+    required TextEditingController addr1Ctrl,
+    required TextEditingController addr2Ctrl,
+    required TextEditingController pinCtrl,
+    required TextEditingController countryCtrl,
+    required TextEditingController stateCtrl,
+    required TextEditingController cityCtrl,
+    required RxString addr1Val,
+    required RxString addr2Val,
+    required RxString pinVal,
+    required RxString stateVal,
+    required RxString cityVal,
+    required RxString addr1Err,
+    required RxString addr2Err,
+    required RxString pinErr,
+    required RxString countryErr,
+    required RxString stateErr,
+    required RxString cityErr,
+    required RxBool fetchingPin,
+    required bool isCurrent,
+    bool enabled = true,
+  }) {
+    void handleFieldEdit() {
+      if (isCurrent) {
+        if (isSameAsPermanent.value) {
+          isSameAsPermanent.value = false;
+        }
+      } else if (isSameAsPermanent.value) {
+        _syncCurrentWithPermanent();
+      }
+    }
+
     return Column(
-      key: const ValueKey(2),
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
-        height14,
         Text(
-          "Permanent Address",
+          heading,
           style: TextStyle(
             fontSize: context.responsive(16),
             fontWeight: FontWeight.bold,
@@ -959,46 +1151,53 @@ class CreateaccountController extends GetxController {
         height14,
         buildTextField(
           label: "Address Line 1",
-          hint: "Enter Address",
-          controller: address1Controller,
-          errorText: address1Error,
+          hint: address1Hint,
+          controller: addr1Ctrl,
+          errorText: addr1Err,
+          isRequired: true,
+          enabled: enabled,
           onChanged: (v) {
-            address1.value = v;
-            if (v.isNotEmpty) address1Error.value = '';
+            addr1Val.value = v;
+            if (v.isNotEmpty) addr1Err.value = '';
+            handleFieldEdit();
           },
         ),
         height16,
-
         buildTextField(
           label: "Address Line 2 (Optional)",
           hint: "Enter Address",
-          controller: address2Controller,
-          errorText: address2Error,
+          controller: addr2Ctrl,
+          errorText: addr2Err,
+          isRequired: false,
+          enabled: enabled,
           onChanged: (v) {
-            address2.value = v;
-            if (v.isNotEmpty) address2Error.value = '';
+            addr2Val.value = v;
+            if (v.isNotEmpty) addr2Err.value = '';
+            handleFieldEdit();
           },
         ),
         height16,
-
         Row(
           children: [
             Expanded(
               child: buildTextField(
                 label: "Pincode",
                 hint: "Enter Pincode",
-                controller: pincodeController,
-                errorText: pincodeError,
+                controller: pinCtrl,
+                isRequired: true,
+                enabled: enabled,
+                errorText: pinErr,
                 keyboardtype: TextInputType.number,
                 inpputofrmater: [
                   LengthLimitingTextInputFormatter(6),
                   FilteringTextInputFormatter.digitsOnly,
                 ],
                 onChanged: (v) {
-                  pincode.value = v;
-                  if (v.isNotEmpty) pincodeError.value = '';
+                  pinVal.value = v;
+                  if (v.isNotEmpty) pinErr.value = '';
+                  handleFieldEdit();
                   if (v.length == 6) {
-                    fetchPincodeDetails(v);
+                    fetchPincodeDetails(v, isCurrent: isCurrent);
                   }
                 },
               ),
@@ -1008,16 +1207,17 @@ class CreateaccountController extends GetxController {
               child: buildTextField(
                 label: "Country",
                 hint: "India",
-                controller: countryController,
+                controller: countryCtrl,
                 enabled: false,
-                errorText: countryError,
+                isRequired: true,
+                errorText: countryErr,
                 onChanged: (v) {},
               ),
             ),
           ],
         ),
         Obx(
-          () => isFetchingPincode.value
+          () => fetchingPin.value
               ? const Padding(
                   padding: EdgeInsets.only(top: 8.0),
                   child: Row(
@@ -1030,7 +1230,7 @@ class CreateaccountController extends GetxController {
                           color: primaryRed,
                         ),
                       ),
-                      height8,
+                      SizedBox(width: 8),
                       Text(
                         "Fetching location details...",
                         style: TextStyle(fontSize: 12, color: Colors.grey),
@@ -1041,18 +1241,20 @@ class CreateaccountController extends GetxController {
               : const SizedBox.shrink(),
         ),
         height16,
-
         Row(
           children: [
             Expanded(
               child: buildTextField(
                 label: "State",
                 hint: "Enter State",
-                controller: stateController,
-                errorText: stateError,
+                controller: stateCtrl,
+                isRequired: true,
+                enabled: enabled,
+                errorText: stateErr,
                 onChanged: (v) {
-                  state.value = v;
-                  if (v.isNotEmpty) stateError.value = '';
+                  stateVal.value = v;
+                  if (v.isNotEmpty) stateErr.value = '';
+                  handleFieldEdit();
                 },
               ),
             ),
@@ -1061,15 +1263,118 @@ class CreateaccountController extends GetxController {
               child: buildTextField(
                 label: "City",
                 hint: "Enter City/District",
-                controller: cityController,
-                errorText: cityError,
+                controller: cityCtrl,
+                isRequired: true,
+                enabled: enabled,
+                errorText: cityErr,
                 onChanged: (v) {
-                  city.value = v;
-                  if (v.isNotEmpty) cityError.value = '';
+                  cityVal.value = v;
+                  if (v.isNotEmpty) cityErr.value = '';
+                  handleFieldEdit();
                 },
               ),
             ),
           ],
+        ),
+      ],
+    );
+  }
+
+  Widget buildStepTwo(BuildContext context) {
+    return Column(
+      key: const ValueKey(2),
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        height14,
+        _buildAddressSection(
+          context,
+          heading: "Permanent Address",
+          address1Hint: "Enter your address as per Aadhaar Card",
+          addr1Ctrl: address1Controller,
+          addr2Ctrl: address2Controller,
+          pinCtrl: pincodeController,
+          countryCtrl: countryController,
+          stateCtrl: stateController,
+          cityCtrl: cityController,
+          addr1Val: address1,
+          addr2Val: address2,
+          pinVal: pincode,
+          stateVal: state,
+          cityVal: city,
+          addr1Err: address1Error,
+          addr2Err: address2Error,
+          pinErr: pincodeError,
+          countryErr: countryError,
+          stateErr: stateError,
+          cityErr: cityError,
+          fetchingPin: isFetchingPincode,
+          isCurrent: false,
+        ),
+        height20,
+
+        Obx(
+          () => InkWell(
+            onTap: () => toggleSameAsPermanent(!isSameAsPermanent.value),
+            borderRadius: BorderRadius.circular(10),
+            child: Padding(
+              padding: const EdgeInsets.symmetric(vertical: 4),
+              child: Row(
+                children: [
+                  SizedBox(
+                    height: 24,
+                    width: 24,
+                    child: Checkbox(
+                      activeColor: primaryRed,
+                      checkColor: Colors.white,
+                      shape: RoundedRectangleBorder(
+                        borderRadius: BorderRadius.circular(4),
+                      ),
+                      side: BorderSide(color: Colors.grey.shade400, width: 1.5),
+                      value: isSameAsPermanent.value,
+                      onChanged: (v) => toggleSameAsPermanent(v ?? false),
+                    ),
+                  ),
+                  const SizedBox(width: 10),
+                  const Expanded(
+                    child: Text(
+                      "Same as Permanent Address",
+                      style: TextStyle(
+                        fontWeight: FontWeight.w600,
+                        fontSize: 13.5,
+                        color: Colors.black87,
+                      ),
+                    ),
+                  ),
+                ],
+              ),
+            ),
+          ),
+        ),
+        height20,
+
+        _buildAddressSection(
+          context,
+          heading: "Current Address",
+          address1Hint: "Enter your current address",
+          addr1Ctrl: currentAddress1Controller,
+          addr2Ctrl: currentAddress2Controller,
+          pinCtrl: currentPincodeController,
+          countryCtrl: currentCountryController,
+          stateCtrl: currentStateController,
+          cityCtrl: currentCityController,
+          addr1Val: currentAddress1,
+          addr2Val: currentAddress2,
+          pinVal: currentPincode,
+          stateVal: currentState,
+          cityVal: currentCity,
+          addr1Err: currentAddress1Error,
+          addr2Err: currentAddress2Error,
+          pinErr: currentPincodeError,
+          countryErr: currentCountryError,
+          stateErr: currentStateError,
+          cityErr: currentCityError,
+          fetchingPin: isFetchingCurrentPincode,
+          isCurrent: true,
         ),
         height40,
 
@@ -1082,6 +1387,16 @@ class CreateaccountController extends GetxController {
             state.value = stateController.text.trim();
             city.value = cityController.text.trim();
 
+            if (isSameAsPermanent.value) {
+              _syncCurrentWithPermanent();
+            } else {
+              currentAddress1.value = currentAddress1Controller.text.trim();
+              currentAddress2.value = currentAddress2Controller.text.trim();
+              currentPincode.value = currentPincodeController.text.trim();
+              currentState.value = currentStateController.text.trim();
+              currentCity.value = currentCityController.text.trim();
+            }
+
             address1Error.value = address1.value.isEmpty
                 ? "Address Line 1 is required"
                 : "";
@@ -1091,11 +1406,28 @@ class CreateaccountController extends GetxController {
             stateError.value = state.value.isEmpty ? "State is required" : "";
             cityError.value = city.value.isEmpty ? "City is required" : "";
 
+            currentAddress1Error.value = currentAddress1.value.isEmpty
+                ? "Address Line 1 is required"
+                : "";
+            currentPincodeError.value = currentPincode.value.isEmpty
+                ? "Pincode is required"
+                : "";
+            currentStateError.value = currentState.value.isEmpty
+                ? "State is required"
+                : "";
+            currentCityError.value = currentCity.value.isEmpty
+                ? "City is required"
+                : "";
+
             bool hasError =
                 address1Error.value.isNotEmpty ||
                 pincodeError.value.isNotEmpty ||
                 stateError.value.isNotEmpty ||
-                cityError.value.isNotEmpty;
+                cityError.value.isNotEmpty ||
+                currentAddress1Error.value.isNotEmpty ||
+                currentPincodeError.value.isNotEmpty ||
+                currentStateError.value.isNotEmpty ||
+                currentCityError.value.isNotEmpty;
             if (hasError) {
               AppSnackbar.error(
                 "Please fill all the required fields correctly.",
@@ -1104,12 +1436,8 @@ class CreateaccountController extends GetxController {
             }
 
             final box = GetStorage();
-            final cleanTitle = title.value.replaceAll('.', '').trim();
-            final titleToSave = (cleanTitle == 'Select' || cleanTitle.isEmpty)
-                ? 'Mr'
-                : cleanTitle;
-            box.write('reg_title', titleToSave);
-            box.write('title', titleToSave);
+            box.write('reg_title', '');
+            box.write('title', '');
             box.write('reg_firstName', firstName.value.trim());
             box.write('reg_middleName', midName.value.trim());
             box.write('middleName', midName.value.trim());
@@ -1132,6 +1460,13 @@ class CreateaccountController extends GetxController {
             box.write('reg_country', country.value.trim());
             box.write('reg_state', state.value.trim());
             box.write('reg_city', city.value.trim());
+            box.write('reg_isSameAsPermanent', isSameAsPermanent.value);
+            box.write('reg_currentAddressLine1', currentAddress1.value.trim());
+            box.write('reg_currentAddressLine2', currentAddress2.value.trim());
+            box.write('reg_currentPincode', currentPincode.value.trim());
+            box.write('reg_currentCountry', currentCountry.value.trim());
+            box.write('reg_currentState', currentState.value.trim());
+            box.write('reg_currentCity', currentCity.value.trim());
 
             final rawReg =
                 box.read('registrationToken') ??
@@ -1145,7 +1480,7 @@ class CreateaccountController extends GetxController {
             }
             Get.toNamed(
               '/minkyc_view',
-              arguments: {'title': titleToSave, 'registrationToken': regToken},
+              arguments: {'title': '', 'registrationToken': regToken},
             );
           },
           child: Container(

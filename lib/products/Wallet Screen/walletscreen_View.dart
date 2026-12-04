@@ -65,7 +65,12 @@ class WalletscreenView extends GetView<WalletscreenController> {
             Expanded(
               child: Row(
                 children: [
-                  UserAvatar(size: context.responsive(48)),
+                  GestureDetector(
+                    onTap: () {
+                      Get.offNamed("/profileview");
+                    },
+                    child: UserAvatar(size: context.responsive(48)),
+                  ),
                   SizedBox(width: context.responsive(12)),
                   Expanded(
                     child: Column(
@@ -455,7 +460,8 @@ class WalletscreenView extends GetView<WalletscreenController> {
                                         () => const AddmoneyView(
                                           showGeneralWalletOption: false,
                                         ),
-                                        transition: Transition.rightToLeftWithFade,
+                                        transition:
+                                            Transition.rightToLeftWithFade,
                                       );
                                     },
                                     child: Container(

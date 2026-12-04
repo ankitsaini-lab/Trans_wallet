@@ -189,6 +189,7 @@ class MinkycscreenView extends GetView<MinkycscreenController> {
                                     errorText: controller.panError.value.isEmpty
                                         ? null
                                         : controller.panError.value,
+                                    errorMaxLines: 3,
                                     errorStyle: TextStyle(
                                       color: primaryRed,
                                       fontSize: context.responsive(12),
@@ -234,9 +235,12 @@ class MinkycscreenView extends GetView<MinkycscreenController> {
                               ),
                               height24,
 
-                              Obx(
-                                () => GestureDetector(
-                                  onTap: controller.isLoading.value
+                              Obx(() {
+                                final bool isDisabled =
+                                    controller.isLoading.value ||
+                                    controller.isPanNameMismatch.value;
+                                return GestureDetector(
+                                  onTap: isDisabled
                                       ? null
                                       : () => controller.handleButtonAction(),
                                   child: Container(
@@ -245,7 +249,9 @@ class MinkycscreenView extends GetView<MinkycscreenController> {
                                       vertical: context.responsive(18),
                                     ),
                                     decoration: BoxDecoration(
-                                      color: Colors.black,
+                                      color: controller.isPanNameMismatch.value
+                                          ? Colors.grey.shade400
+                                          : Colors.black,
                                       borderRadius: BorderRadius.circular(30),
                                     ),
                                     child: Center(
@@ -260,7 +266,10 @@ class MinkycscreenView extends GetView<MinkycscreenController> {
                                                   ),
                                             )
                                           : Text(
-                                              controller.isPanVerified.value
+                                              (controller.isPanVerified.value ||
+                                                      controller
+                                                          .isPanNameMismatch
+                                                          .value)
                                                   ? "Continue"
                                                   : "Verify",
                                               style: TextStyle(
@@ -273,8 +282,8 @@ class MinkycscreenView extends GetView<MinkycscreenController> {
                                             ),
                                     ),
                                   ),
-                                ),
-                              ),
+                                );
+                              }),
                               SizedBox(
                                 height:
                                     context.responsive(12) +

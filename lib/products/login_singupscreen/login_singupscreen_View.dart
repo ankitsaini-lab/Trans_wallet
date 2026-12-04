@@ -12,9 +12,16 @@ class LoginSingupscreenView extends GetView<LoginSingupscreenController> {
 
   @override
   Widget build(BuildContext context) {
-    final controller = Get.isRegistered<LoginSingupscreenController>()
-        ? Get.find<LoginSingupscreenController>()
-        : Get.put(LoginSingupscreenController());
+    final LoginSingupscreenController controller;
+    if (Get.isRegistered<LoginSingupscreenController>() &&
+        !Get.find<LoginSingupscreenController>().isDisposed) {
+      controller = Get.find<LoginSingupscreenController>();
+    } else {
+      if (Get.isRegistered<LoginSingupscreenController>()) {
+        Get.delete<LoginSingupscreenController>(force: true);
+      }
+      controller = Get.put(LoginSingupscreenController(), permanent: true);
+    }
 
     final screenHeight = MediaQuery.of(context).size.height;
 
@@ -191,7 +198,7 @@ class LoginSingupscreenView extends GetView<LoginSingupscreenController> {
                                                     Get.to(
                                                       () => const CommonWebViewScreen(
                                                         url:
-                                                            "https://transcorpint.com/ppi-policies-and-tc-mobile?search=terms",
+                                                            "https://transcorpint.com/ppi-policies-and-tc-mobile",
                                                         title:
                                                             "Terms & Conditions",
                                                       ),
@@ -364,38 +371,41 @@ class LoginSingupscreenView extends GetView<LoginSingupscreenController> {
 
                                   const SizedBox(height: 20),
 
-                                  // Resend Code
-                                  GestureDetector(
-                                    onTap: () {
-                                      if (controller.canResend.value) {
-                                        controller.resendOtp();
-                                      }
-                                    },
-                                    child: Text.rich(
-                                      TextSpan(
-                                        text: controller.canResend.value
-                                            ? "Didn't receive? "
-                                            : "Resend code in ",
+                                  // OTP validity & Resend Code
+                                  Column(
+                                    children: [
+                                      Text(
+                                        "OTP is valid for 5 minutes",
                                         style: TextStyle(
-                                          color: Colors.black87,
-                                          fontSize: context.responsive(14),
+                                          color: Colors.grey.shade600,
+                                          fontSize: context.responsive(13),
                                           fontWeight: FontWeight.w500,
                                         ),
-                                        children: [
-                                          TextSpan(
-                                            text: controller.canResend.value
-                                                ? "Resend OTP"
-                                                : "${controller.seconds.value}s",
-                                            style: TextStyle(
-                                              fontWeight: FontWeight.bold,
-                                              color: controller.canResend.value
-                                                  ? Colors.blueAccent
-                                                  : primaryRed,
-                                            ),
-                                          ),
-                                        ],
                                       ),
-                                    ),
+                                      const SizedBox(height: 8),
+                                      GestureDetector(
+                                        onTap: controller.resendOtp,
+                                        child: Text.rich(
+                                          TextSpan(
+                                            text: "Didn't receive? ",
+                                            style: TextStyle(
+                                              color: Colors.black87,
+                                              fontSize: context.responsive(14),
+                                              fontWeight: FontWeight.w500,
+                                            ),
+                                            children: const [
+                                              TextSpan(
+                                                text: "Resend OTP",
+                                                style: TextStyle(
+                                                  fontWeight: FontWeight.bold,
+                                                  color: Colors.blueAccent,
+                                                ),
+                                              ),
+                                            ],
+                                          ),
+                                        ),
+                                      ),
+                                    ],
                                   ),
 
                                   SizedBox(height: context.responsive(32)),

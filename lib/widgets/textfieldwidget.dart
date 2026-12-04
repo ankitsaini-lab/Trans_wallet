@@ -13,8 +13,10 @@ class CustomTextField extends StatelessWidget {
   final String? hintText;
   final Function(String)? onChanged;
   final int maxLines;
+  final bool isRequired;
 
   const CustomTextField({
+    this.isRequired = true,
     super.key,
     required this.label,
     this.controller,
@@ -32,13 +34,25 @@ class CustomTextField extends StatelessWidget {
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
-        Text(
-          label,
-          style: TextStyle(
-            fontSize: context.responsive(12),
-            fontWeight: FontWeight.bold,
-            color: Colors.black87,
-          ),
+        Wrap(
+          children: [
+            Text(
+              label,
+              style: TextStyle(
+                fontSize: context.responsive(12),
+                fontWeight: FontWeight.bold,
+                color: Colors.black87,
+              ),
+            ),
+            Text(
+              isRequired == true ? " *" : "",
+              style: TextStyle(
+                fontWeight: FontWeight.w600,
+                fontSize: 13,
+                color: Colors.red,
+              ),
+            ),
+          ],
         ),
         SizedBox(height: context.responsive(8)),
         TextField(
@@ -93,17 +107,11 @@ class CustomTextField extends StatelessWidget {
             ),
             errorBorder: OutlineInputBorder(
               borderRadius: BorderRadius.circular(context.responsive(30)),
-              borderSide: const BorderSide(
-                color: primaryRed,
-                width: 1.5,
-              ),
+              borderSide: const BorderSide(color: primaryRed, width: 1.5),
             ),
             focusedErrorBorder: OutlineInputBorder(
               borderRadius: BorderRadius.circular(context.responsive(30)),
-              borderSide: const BorderSide(
-                color: primaryRed,
-                width: 2.0,
-              ),
+              borderSide: const BorderSide(color: primaryRed, width: 2.0),
             ),
             disabledBorder: OutlineInputBorder(
               borderRadius: BorderRadius.circular(context.responsive(30)),

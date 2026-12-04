@@ -23,7 +23,7 @@ class FeatureControl {
   RxBool enabled;
   RxDouble limit;
 
-  FeatureControl({bool enabled = false, double limit = 50})
+  FeatureControl({bool enabled = false, double limit = 0.0})
     : enabled = enabled.obs,
       limit = limit.obs;
 }
@@ -32,8 +32,69 @@ class ManagecardController extends GetxController {
   final RxBool isCardBlocked = false.obs;
   final RxBool isCardPermanentlyBlocked = false.obs;
   final RxBool isLoadingPreferences = false.obs;
+  final RxBool isFullKyc = false.obs;
   final RxMap<String, dynamic> cardData = <String, dynamic>{}.obs;
   final RxMap<String, dynamic> preferencesData = <String, dynamic>{}.obs;
+
+  static const double minKycMaxTxnLimit = 10000.0;
+  static const double fullKycMaxTxnLimit = 200000.0;
+  static const double atmMaxTxnLimit = 10000.0;
+
+  bool get isAtmAvailable => isFullKyc.value && !isVirtualCard;
+
+  double maxLimitFor(String featureTitleOrTxnType) {
+    final normalized = featureTitleOrTxnType.toUpperCase().replaceAll(' ', '');
+    if (!isFullKyc.value) {
+      return minKycMaxTxnLimit;
+    }
+    if (normalized == 'ATM') {
+      return atmMaxTxnLimit;
+    }
+    return fullKycMaxTxnLimit;
+  }
+
+  void checkKycStatus() {
+    final box = GetStorage();
+    final rawStatus = box.read('kyc_status')?.toString().toLowerCase() ?? '';
+    final currentLevel =
+        box.read('kyc_current_level')?.toString().toUpperCase() ?? '';
+
+    isFullKyc.value =
+        box.read('full_kyc_completed') == true ||
+        box.read('is_kyc_completed') == true ||
+        currentLevel == 'FULL' ||
+        rawStatus == 'verified' ||
+        rawStatus == 'completed' ||
+        rawStatus == 'approved' ||
+        rawStatus == 'upgrade_success';
+    if (!isFullKyc.value) {
+      atm.enabled.value = false;
+      atm.limit.value = atm.limit.value.clamp(0.0, minKycMaxTxnLimit);
+      pos.limit.value = pos.limit.value.clamp(0.0, minKycMaxTxnLimit);
+      ecom.limit.value = ecom.limit.value.clamp(0.0, minKycMaxTxnLimit);
+      international.limit.value =
+          international.limit.value.clamp(0.0, minKycMaxTxnLimit);
+      dcc.limit.value = dcc.limit.value.clamp(0.0, minKycMaxTxnLimit);
+      contactless.limit.value =
+          contactless.limit.value.clamp(0.0, minKycMaxTxnLimit);
+    }
+  }
+
+  void showAtmDisabledMessage() {
+    if (!isFullKyc.value) {
+      AppSnackbar.info(
+        "ATM transactions are only available for Full KYC users. Complete Full KYC to enable ATM withdrawals.",
+        title: "Full KYC Required",
+        position: SnackPosition.TOP,
+      );
+      return;
+    }
+    AppSnackbar.info(
+      "ATM transactions are not supported on Virtual Cards. Order a Physical Card to use ATM, POS, and Contactless payments.",
+      title: "Physical Card Required",
+      position: SnackPosition.TOP,
+    );
+  }
 
   /// Returns whether the current card is a Virtual Card
   bool get isVirtualCard {
@@ -88,7 +149,7 @@ class ManagecardController extends GetxController {
     return true;
   }
 
-  final atm = FeatureControl(enabled: true, limit: 100);
+  final atm = FeatureControl();
   final pos = FeatureControl();
   final ecom = FeatureControl();
   final international = FeatureControl();
@@ -98,6 +159,7 @@ class ManagecardController extends GetxController {
   @override
   void onInit() {
     super.onInit();
+    checkKycStatus();
     if (Get.arguments is Map) {
       cardData.addAll(Map<String, dynamic>.from(Get.arguments as Map));
     } else {
@@ -154,6 +216,9 @@ class ManagecardController extends GetxController {
       pos.enabled.value = false;
       contactless.enabled.value = false;
     }
+    if (!isFullKyc.value) {
+      atm.enabled.value = false;
+    }
     update();
 
     if (!isCardPermanentlyBlocked.value && _canFetchPreferences) {
@@ -176,6 +241,7 @@ class ManagecardController extends GetxController {
   void fetchCardDetails() => fetchCardPreferences();
 
   Future<void> fetchCardPreferences() async {
+    checkKycStatus();
     if (!_canFetchPreferences || !Get.isRegistered<ApiService>()) return;
     isLoadingPreferences.value = true;
     try {
@@ -183,7 +249,7 @@ class ManagecardController extends GetxController {
       if (res != null) {
         preferencesData.assignAll(res);
         if (res.containsKey('atm')) {
-          atm.enabled.value = isVirtualCard ? false : (res['atm'] == true);
+          atm.enabled.value = isAtmAvailable ? (res['atm'] == true) : false;
         }
         if (res.containsKey('pos')) {
           pos.enabled.value = isVirtualCard ? false : (res['pos'] == true);
@@ -213,24 +279,28 @@ class ManagecardController extends GetxController {
                   (item['dailyLimitValue'] as num?)?.toDouble();
 
               if (limitValue != null) {
+                final double cappedLimit = limitValue.clamp(
+                  0.0,
+                  maxLimitFor(txnType),
+                );
                 switch (txnType) {
                   case 'ATM':
-                    atm.limit.value = limitValue;
+                    atm.limit.value = cappedLimit;
                     break;
                   case 'POS':
-                    pos.limit.value = limitValue;
+                    pos.limit.value = cappedLimit;
                     break;
                   case 'ECOM':
-                    ecom.limit.value = limitValue;
+                    ecom.limit.value = cappedLimit;
                     break;
                   case 'INTERNATIONAL':
-                    international.limit.value = limitValue;
+                    international.limit.value = cappedLimit;
                     break;
                   case 'DCC':
-                    dcc.limit.value = limitValue;
+                    dcc.limit.value = cappedLimit;
                     break;
                   case 'CONTACTLESS':
-                    contactless.limit.value = limitValue;
+                    contactless.limit.value = cappedLimit;
                     break;
                 }
               }
@@ -253,7 +323,8 @@ class ManagecardController extends GetxController {
   }) {
     int dailyLimitCount = 0;
     num minAmount = 0;
-    num maxAmountVal = txnType == 'ATM' ? 10000 : 200000;
+    final int kycMax = maxLimitFor(txnType).round();
+    num maxAmountVal = kycMax;
 
     if (preferencesData['limits'] != null &&
         preferencesData['limits'] is List) {
@@ -277,12 +348,14 @@ class ManagecardController extends GetxController {
       }
     }
 
-    final int roundedVal = dailyLimitValue.round();
-    num maxCap = maxAmountVal >= roundedVal ? maxAmountVal : roundedVal;
+    final int roundedVal = dailyLimitValue.round().clamp(0, kycMax);
+    final int maxCap = (maxAmountVal >= roundedVal ? maxAmountVal : roundedVal)
+        .round()
+        .clamp(0, kycMax);
 
     return {
       "txnType": txnType == "CONTACTLESS" ? "NFC" : txnType,
-      "dailyLimitValue": maxCap.round(),
+      "dailyLimitValue": maxCap,
       "dailyLimitCount": dailyLimitCount,
       "minAmount": minAmount.round(),
       "maxAmount": roundedVal,
@@ -293,7 +366,26 @@ class ManagecardController extends GetxController {
     required String title,
     required num dailyLimitValue,
   }) async {
+    checkKycStatus();
     final String cleanTitle = title.toUpperCase().replaceAll(' ', '');
+    if (cleanTitle == 'ATM' && !isFullKyc.value) {
+      AppSnackbar.info(
+        "ATM transactions are only available for Full KYC users.",
+        title: "Full KYC Required",
+      );
+      return false;
+    }
+    final int kycMax = maxLimitFor(cleanTitle).round();
+    if (dailyLimitValue.round() > kycMax) {
+      AppSnackbar.info(
+        !isFullKyc.value
+            ? "Maximum transaction limit for Minimum KYC users is ₹10,000. Complete Full KYC to increase limit up to ₹2,00,000."
+            : "Maximum daily limit for $title is ₹$kycMax.",
+        title: !isFullKyc.value ? "Full KYC Required" : "Limit Exceeded",
+        position: SnackPosition.TOP,
+      );
+      return false;
+    }
     if (isVirtualCard &&
         (cleanTitle == 'ATM' ||
             cleanTitle == 'POS' ||
@@ -359,11 +451,14 @@ class ManagecardController extends GetxController {
     final box = GetStorage();
     final storedCards = box.read('user_cards');
     if (storedCards is List) {
+      final bool isSingleCard = storedCards.length == 1;
       final updatedList = storedCards.map((c) {
         if (c is Map &&
-            (c['kitNumber']?.toString() == kitNumber ||
+            (isSingleCard ||
+                c['kitNumber']?.toString() == kitNumber ||
                 c['id']?.toString() == kitNumber ||
-                c['last4']?.toString() == cardData['last4']?.toString())) {
+                (cardData['last4'] != null &&
+                    c['last4']?.toString() == cardData['last4']?.toString()))) {
           final copy = Map<String, dynamic>.from(c);
           copy['status'] = status;
           copy['isBlocked'] = isBlocked;
@@ -377,14 +472,13 @@ class ManagecardController extends GetxController {
 
     box.write('is_blocked', isBlocked);
     box.write('is_card_blocked', isBlocked);
+    box.write('is_frozen', isBlocked);
     if (isPermanentlyBlocked) {
       box.write('is_permanently_blocked', true);
       box.write('is_card_permanently_blocked', true);
     }
-    if (Get.isRegistered<DashboardscreenController>()) {
-      Get.find<DashboardscreenController>().checkCardBlockedStatus();
-    }
 
+    // Sync WalletCardController BEFORE re-computing DashboardscreenController card status
     if (Get.isRegistered<WalletCardController>()) {
       Get.find<WalletCardController>().syncCardStatus(
         kitNumber: kitNumber,
@@ -395,6 +489,10 @@ class ManagecardController extends GetxController {
       Get.find<WalletCardController>().fetchCardsFromApi();
     } else if (Get.isRegistered<ApiService>()) {
       ApiService.to.fetchUserCards();
+    }
+
+    if (Get.isRegistered<DashboardscreenController>()) {
+      Get.find<DashboardscreenController>().checkCardBlockedStatus();
     }
   }
 
@@ -419,7 +517,7 @@ class ManagecardController extends GetxController {
   void showFreezeCardBottomSheet() {
     if (isCardPermanentlyBlocked.value) {
       AppSnackbar.error(
-        "This card is permanently blocked and cannot be frozen or unfreezed.",
+        "This card is permanently blocked and cannot be Lock or unlocked.",
         title: "Card Blocked",
       );
       return;
@@ -427,17 +525,24 @@ class ManagecardController extends GetxController {
     final bool isCurrentlyBlocked = isCardBlocked.value;
 
     if (!isCurrentlyBlocked) {
-      // FREEZE CARD: User MUST provide reason
-      showCardActionWithReasonBottomSheet(
-        isPermanent: false,
-        onConfirm: (reason) async {
+      showConfirmationBottomSheet(
+        title: "Lock your card?",
+        subtitle: "Your card will be temporarily blocked until you unlock it.",
+        icon: Icons.lock_outline_rounded,
+        iconColor: primaryRed,
+        iconBorderColor: primaryYellow,
+        actionText: "Lock Card",
+        actionButtonColor: Colors.black,
+        actionTextColor: Colors.white,
+        cardSubtext: "Ready To Lock",
+        onConfirm: () async {
           final kitNumber = _getKitNumber();
 
           if (Get.isRegistered<ApiService>()) {
             final res = await ApiService.to.manageCardLock(
               kitNumber: kitNumber,
               action: "LOCK",
-              reason: reason,
+              reason: "Card lock requested by user",
             );
             if (res != null) {
               final String status =
@@ -464,13 +569,13 @@ class ManagecardController extends GetxController {
               );
 
               AppSnackbar.success(
-                "Card Freezed Successfully",
+                "Card Locked Successfully",
                 title: "Success",
                 position: SnackPosition.TOP,
               );
             } else {
               AppSnackbar.error(
-                "Failed to freeze card. Please try again.",
+                "Failed to Lock card. Please try again.",
                 title: "Error",
                 position: SnackPosition.TOP,
               );
@@ -491,7 +596,7 @@ class ManagecardController extends GetxController {
           );
 
           AppSnackbar.success(
-            "Card Freezed",
+            "Card Locked",
             title: "Success",
             position: SnackPosition.TOP,
           );
@@ -500,17 +605,16 @@ class ManagecardController extends GetxController {
       return;
     }
 
-    // UNFREEZE CARD: Standard unfreeze confirmation
     showConfirmationBottomSheet(
-      title: "Unfreeze your card?",
+      title: "Unlock your card?",
       subtitle: "Your card will be active for all transactions again.",
       icon: Icons.lock_open,
       iconColor: primaryRed,
       iconBorderColor: primaryYellow,
-      actionText: "Unfreeze card",
+      actionText: "Unlock card",
       actionButtonColor: Colors.black,
       actionTextColor: Colors.white,
-      cardSubtext: "Ready To Unfreeze",
+      cardSubtext: "Ready To Unlock",
       onConfirm: () async {
         final kitNumber = _getKitNumber();
 
@@ -518,7 +622,7 @@ class ManagecardController extends GetxController {
           final res = await ApiService.to.manageCardLock(
             kitNumber: kitNumber,
             action: "UNLOCK",
-            reason: "Card unfreeze requested by user",
+            reason: "Card unlock requested by user",
           );
           if (res != null) {
             isCardBlocked.value = false;
@@ -534,13 +638,13 @@ class ManagecardController extends GetxController {
             );
 
             AppSnackbar.success(
-              "Card Unfreezed Successfully",
+              "Card Unlock Successfully",
               title: "Success",
               position: SnackPosition.TOP,
             );
           } else {
             AppSnackbar.error(
-              "Failed to unfreeze card. Please try again.",
+              "Failed to Unlock card. Please try again.",
               title: "Error",
               position: SnackPosition.TOP,
             );
@@ -561,7 +665,7 @@ class ManagecardController extends GetxController {
         );
 
         AppSnackbar.success(
-          "Card Unfreezed",
+          "Card Unlock",
           title: "Success",
           position: SnackPosition.TOP,
         );
@@ -649,6 +753,12 @@ class ManagecardController extends GetxController {
     if (isCardPermanentlyBlocked.value) return;
 
     final upperTitle = title.toUpperCase().replaceAll(' ', '');
+    if (upperTitle == 'ATM' && !isFullKyc.value) {
+      control.enabled.value = false;
+      update();
+      showAtmDisabledMessage();
+      return;
+    }
     if (isVirtualCard &&
         (upperTitle == 'ATM' ||
             upperTitle == 'POS' ||
@@ -742,13 +852,27 @@ class ManagecardController extends GetxController {
     required double initialLimitValue,
     required double newLimitValue,
   }) {
+    checkKycStatus();
     if (isCardPermanentlyBlocked.value) {
       control.limit.value = initialLimitValue.roundToDouble();
       return;
     }
 
-    final int oldVal = initialLimitValue.round();
+    final int maxAllowed = maxLimitFor(title).round();
+    final int oldVal = initialLimitValue.round().clamp(0, maxAllowed);
     final int newVal = newLimitValue.round();
+
+    if (newVal > maxAllowed) {
+      control.limit.value = oldVal.toDouble();
+      AppSnackbar.info(
+        !isFullKyc.value
+            ? "Maximum transaction limit for Minimum KYC users is ₹10,000. Complete Full KYC to increase limit up to ₹2,00,000."
+            : "Maximum daily limit for $title is ₹$maxAllowed.",
+        title: !isFullKyc.value ? "Full KYC Required" : "Limit Exceeded",
+        position: SnackPosition.TOP,
+      );
+      return;
+    }
 
     if (oldVal == newVal) {
       control.limit.value = newVal.toDouble();
@@ -794,9 +918,11 @@ class ManagecardController extends GetxController {
     required FeatureControl control,
     required double maxLimit,
   }) {
+    checkKycStatus();
     if (isCardPermanentlyBlocked.value) return;
 
-    final int maxAllowed = maxLimit.round();
+    final int kycMax = maxLimitFor(title).round();
+    final int maxAllowed = maxLimit.round().clamp(0, kycMax);
     final int initialVal = control.limit.value.round().clamp(0, maxAllowed);
     final textController = TextEditingController(
       text: initialVal > 0 ? initialVal.toString() : '',
@@ -935,7 +1061,7 @@ class ManagecardController extends GetxController {
                     fontWeight: FontWeight.bold,
                     color: Colors.black,
                   ),
-                  hintText: "Enter amount",
+                  hintText: "0.00",
                   hintStyle: TextStyle(
                     fontSize: 15,
                     fontWeight: FontWeight.normal,
@@ -1235,7 +1361,7 @@ class ManagecardController extends GetxController {
                           Text(
                             isPermanent
                                 ? "Block your card?"
-                                : "Freeze your card?",
+                                : "Lock your card?",
                             style: const TextStyle(
                               fontSize: 19,
                               fontWeight: FontWeight.w700,
@@ -1249,7 +1375,7 @@ class ManagecardController extends GetxController {
                             child: Text(
                               isPermanent
                                   ? "This action is permanent and cannot be undone. Please specify a reason for blocking your card."
-                                  : "Your card will be temporarily blocked. Please specify a reason for freezing your card.",
+                                  : "Your card will be temporarily blocked until you unlock it.",
                               textAlign: TextAlign.center,
                               style: TextStyle(
                                 fontSize: 13,
@@ -1316,7 +1442,7 @@ class ManagecardController extends GetxController {
                                       Text(
                                         isPermanent
                                             ? "Ready To Block Permanently"
-                                            : "Ready To Freeze",
+                                            : "Ready To Lock",
                                         style: TextStyle(
                                           fontSize: 11.5,
                                           color: Colors.grey.shade600,
@@ -1593,7 +1719,7 @@ class ManagecardController extends GetxController {
                             ),
                           ),
                           child: Text(
-                            isPermanent ? "Block Card" : "Freeze Card",
+                            isPermanent ? "Block Card" : "Lock Card",
                             style: const TextStyle(
                               color: Colors.white,
                               fontSize: 14,
@@ -1676,7 +1802,7 @@ class ManagecardController extends GetxController {
                     subtitle,
                     textAlign: TextAlign.center,
                     style: const TextStyle(
-                      fontSize: 14,
+                      fontSize: 12,
                       color: Colors.grey,
                       height: 1.4,
                     ),
@@ -1900,18 +2026,21 @@ Widget featureTile(
   bool isLast = false,
   bool? isAvailable,
   String? disabledReason,
+  VoidCallback? onDisabledTap,
 }) {
   bool available = isAvailable ?? true;
   if (isAvailable == null && Get.isRegistered<ManagecardController>()) {
     final ctrl = Get.find<ManagecardController>();
     final upper = title.toUpperCase().replaceAll(' ', '');
-    if (ctrl.isVirtualCard &&
+    if (upper == 'ATM' && !ctrl.isFullKyc.value) {
+      available = false;
+    } else if (ctrl.isVirtualCard &&
         (upper == 'ATM' || upper == 'POS' || upper == 'CONTACTLESS')) {
       available = false;
     }
   }
 
-  // If this feature is disabled / unavailable (e.g. ATM, POS, or Contactless on virtual cards),
+  // If this feature is disabled / unavailable (e.g. ATM for non-Full KYC or ATM, POS, Contactless on virtual cards),
   // return the static disabled UI directly without an Obx wrapper.
   if (!available) {
     return _buildFeatureTileContent(
@@ -1923,6 +2052,7 @@ Widget featureTile(
       isLast: isLast,
       available: false,
       disabledReason: disabledReason,
+      onDisabledTap: onDisabledTap,
     );
   }
 
@@ -1937,6 +2067,7 @@ Widget featureTile(
       isLast: isLast,
       available: true,
       disabledReason: disabledReason,
+      onDisabledTap: onDisabledTap,
     ),
   );
 }
@@ -1950,9 +2081,22 @@ Widget _buildFeatureTileContent({
   required bool isLast,
   required bool available,
   String? disabledReason,
+  VoidCallback? onDisabledTap,
 }) {
   final bool isControlEnabled = available && control.enabled.value;
   final double currentLimit = available ? control.limit.value : 0.0;
+
+  void handleDisabledTap() {
+    if (onDisabledTap != null) {
+      onDisabledTap();
+      return;
+    }
+    AppSnackbar.info(
+      "$title transactions are not supported on Virtual Cards. Order a Physical Card to use ATM, POS, and Contactless payments.",
+      title: "Physical Card Required",
+      position: SnackPosition.TOP,
+    );
+  }
 
   return Container(
     padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 16),
@@ -1965,15 +2109,7 @@ Widget _buildFeatureTileContent({
     child: Column(
       children: [
         InkWell(
-          onTap: !available
-              ? () {
-                  AppSnackbar.info(
-                    "$title transactions are not supported on Virtual Cards. Order a Physical Card to use ATM, POS, and Contactless payments.",
-                    title: "Physical Card Required",
-                    position: SnackPosition.TOP,
-                  );
-                }
-              : null,
+          onTap: !available ? handleDisabledTap : null,
           borderRadius: BorderRadius.circular(8),
           child: Row(
             children: [
@@ -2043,11 +2179,7 @@ Widget _buildFeatureTileContent({
                 isEnabled: available,
                 onChanged: (value) {
                   if (!available) {
-                    AppSnackbar.info(
-                      "$title transactions are not supported on Virtual Cards. Order a Physical Card to use ATM, POS, and Contactless payments.",
-                      title: "Physical Card Required",
-                      position: SnackPosition.TOP,
-                    );
+                    handleDisabledTap();
                     return;
                   }
                   if (Get.isRegistered<ManagecardController>()) {
@@ -2106,7 +2238,9 @@ Widget _buildFeatureTileContent({
                               mainAxisSize: MainAxisSize.min,
                               children: [
                                 Text(
-                                  "₹${currentLimit.round()}",
+                                  currentLimit <= 0
+                                      ? "₹0.00"
+                                      : "₹${currentLimit.round()}",
                                   style: const TextStyle(
                                     fontSize: 12,
                                     fontWeight: FontWeight.w700,

@@ -6,6 +6,7 @@ import 'package:get_storage/get_storage.dart';
 import 'package:image_picker/image_picker.dart';
 import 'package:video_player/video_player.dart';
 import 'package:transwallet/services/auth_service.dart';
+import 'package:transwallet/services/deep_link_service.dart';
 import 'package:transwallet/services/network_service.dart';
 import 'package:transwallet/services/app_lock_service.dart';
 
@@ -32,6 +33,15 @@ class SplashscreenController extends GetxController {
         AuthService.to.isLoggedIn) {
       _hasNavigated = true;
       _handleCameraRecreation(pendingCamera);
+      return;
+    }
+
+    if (Get.isRegistered<DeepLinkService>() &&
+        DeepLinkService.to.hasActiveDeepLink) {
+      _hasNavigated = true;
+      debugPrint(
+        '🔗 [Splash] Cold-start deep link detected -> skipping splash video',
+      );
       return;
     }
 
@@ -187,6 +197,14 @@ class SplashscreenController extends GetxController {
 
   void _executeNavigation() {
     try {
+      if (Get.isRegistered<DeepLinkService>() &&
+          DeepLinkService.to.hasActiveDeepLink) {
+        debugPrint(
+          '🔗 [Splash] Active deep link handled/pending -> skipping default splash navigation',
+        );
+        return;
+      }
+
       final box = GetStorage();
 
       // 0. If user killed or closed the app during registration / create account,

@@ -14,6 +14,7 @@ import 'package:transwallet/widgets/app_snackbar.dart';
 import 'package:transwallet/widgets/constsize.dart';
 import 'package:transwallet/widgets/custom_numeric_keypad.dart';
 import 'package:transwallet/widgets/setup_mpin_dialog.dart';
+import 'package:transwallet/widgets/registration_token_expired_dialog.dart';
 
 class ChangePinView extends StatefulWidget {
   const ChangePinView({super.key});
@@ -285,7 +286,11 @@ class _ChangePinViewState extends State<ChangePinView> {
             _hasError = true;
             _errorMessage = errorMsg;
           });
-          AppSnackbar.error(errorMsg);
+          if (isRegistrationTokenErrorResponse(response, body)) {
+            showRegistrationTokenExpiredDialog(message: errorMsg);
+          } else {
+            AppSnackbar.error(errorMsg);
+          }
         }
       } else {
         String errorMsg = "Failed to update PIN";
@@ -302,7 +307,11 @@ class _ChangePinViewState extends State<ChangePinView> {
           _hasError = true;
           _errorMessage = errorMsg;
         });
-        AppSnackbar.error(errorMsg);
+        if (isRegistrationTokenErrorResponse(response)) {
+          showRegistrationTokenExpiredDialog(message: errorMsg);
+        } else {
+          AppSnackbar.error(errorMsg);
+        }
       }
     } catch (e) {
       if (!mounted) return;

@@ -367,7 +367,7 @@ class _DashboardscreenViewState extends State<DashboardscreenView> {
                             padding: const EdgeInsets.all(3),
                             decoration: BoxDecoration(
                               color: isFrozen
-                                  ? const Color(0xFF2563EB)
+                                  ? primaryRed
                                   : (isPermBlocked
                                         ? const Color(0xFFDC2626)
                                         : const Color(0xFFD97706)),
@@ -375,7 +375,7 @@ class _DashboardscreenViewState extends State<DashboardscreenView> {
                             ),
                             child: Icon(
                               isFrozen
-                                  ? Icons.ac_unit_rounded
+                                  ? Icons.lock_rounded
                                   : (isPermBlocked
                                         ? Icons.block_rounded
                                         : Icons.lock_rounded),
@@ -835,7 +835,10 @@ class _DashboardscreenViewState extends State<DashboardscreenView> {
               ),
               const SizedBox(width: 8),
               Container(
-                padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 8),
+                padding: const EdgeInsets.symmetric(
+                  horizontal: 14,
+                  vertical: 8,
+                ),
                 decoration: BoxDecoration(
                   color: Colors.black,
                   borderRadius: BorderRadius.circular(20),
@@ -1180,11 +1183,11 @@ class _DashboardscreenViewState extends State<DashboardscreenView> {
                                 .clamp(0, count - 1);
                             HapticFeedback.selectionClick();
                             controller.selectedAnalyticsWeek.value = idx;
-                            _showWeeklyTransactionsModal(
-                              context,
-                              controller,
-                              idx,
-                            );
+                            // _showWeeklyTransactionsModal(
+                            //   context,
+                            //   controller,
+                            //   idx,
+                            // );
                           },
                           onPanUpdate: (details) {
                             final idx = (details.localPosition.dx / stepX)
@@ -1198,11 +1201,11 @@ class _DashboardscreenViewState extends State<DashboardscreenView> {
                           onPanEnd: (_) {
                             final idx = controller.selectedAnalyticsWeek.value;
                             if (idx >= 0 && idx < count) {
-                              _showWeeklyTransactionsModal(
-                                context,
-                                controller,
-                                idx,
-                              );
+                              // _showWeeklyTransactionsModal(
+                              //   context,
+                              //   controller,
+                              //   idx,
+                              // );
                             }
                           },
                           child: SizedBox(
@@ -1246,11 +1249,11 @@ class _DashboardscreenViewState extends State<DashboardscreenView> {
                           onTap: () {
                             HapticFeedback.lightImpact();
                             controller.selectedAnalyticsWeek.value = idx;
-                            _showWeeklyTransactionsModal(
-                              context,
-                              controller,
-                              idx,
-                            );
+                            // _showWeeklyTransactionsModal(
+                            //   context,
+                            //   controller,
+                            //   idx,
+                            // );
                           },
                           child: AnimatedContainer(
                             duration: const Duration(milliseconds: 200),
@@ -1681,7 +1684,7 @@ class _DashboardscreenViewState extends State<DashboardscreenView> {
                           "Debit",
                           "₹${controller.weekExpenses.value.toStringAsFixed(0)}",
                           const Color(0xFFFF4500),
-                          Icons.arrow_downward_rounded,
+                          Icons.arrow_outward_rounded,
                         ),
                         Container(
                           height: 28,
@@ -1692,7 +1695,7 @@ class _DashboardscreenViewState extends State<DashboardscreenView> {
                           "Credit",
                           "₹${controller.weekIncome.value.toStringAsFixed(0)}",
                           const Color(0xFF10B981),
-                          Icons.arrow_upward_rounded,
+                          Icons.south_west_rounded,
                         ),
                       ],
                     ),

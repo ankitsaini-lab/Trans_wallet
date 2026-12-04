@@ -687,7 +687,7 @@ class _NcmcTopupViewState extends State<NcmcTopupView> {
         data?['providerRef']?.toString() ??
         "W2W${DateTime.now().millisecondsSinceEpoch}";
     final String nowFormatted = DateFormat(
-      'dd MMM yyyy, hh:mm a',
+      'dd MMM yyyy, hh:mm:ss a',
     ).format(DateTime.now());
 
     return LayoutBuilder(

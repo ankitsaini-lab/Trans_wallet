@@ -28,6 +28,27 @@ class ProfilePictureUploadResult {
   });
 }
 
+/// Result object for transaction statement download operations
+class StatementDownloadResult {
+  final bool isSuccess;
+  final Uint8List? bytes;
+  final String? url;
+  final String? fileName;
+  final String? contentType;
+  final bool truncated;
+  final String? errorMessage;
+
+  StatementDownloadResult({
+    required this.isSuccess,
+    this.bytes,
+    this.url,
+    this.fileName,
+    this.contentType,
+    this.truncated = false,
+    this.errorMessage,
+  });
+}
+
 /// Result object for MPIN verification operations against the backend API
 class MpinVerifyResponse {
   final bool isSuccess;
@@ -584,6 +605,7 @@ class ApiService extends GetConnect {
     if (effectivePath.contains('/auth/otp') ||
         effectivePath.contains('/auth/mpin/login') ||
         effectivePath.contains('/auth/mpin/forgot') ||
+        effectivePath.contains('/auth/mpin/reset') ||
         effectivePath.contains('/auth/mpin/set') ||
         effectivePath.contains('/auth/login') ||
         effectivePath.contains('/auth/register') ||
@@ -600,12 +622,10 @@ class ApiService extends GetConnect {
       return true;
     }
 
-    // 2. Check response body across any status code (200, 400, 403, 500)
     if (_hasTokenIssueInBody(response.body, statusCode: statusCode)) {
       return true;
     }
 
-    // 3. HTTP 403 Forbidden with auth/access denial on protected endpoints
     if (statusCode == 403) {
       final text = _extractAllBodyText(response.body).toLowerCase();
       if (text.isEmpty ||
@@ -1136,7 +1156,10 @@ class ApiService extends GetConnect {
             );
           }
           if (data['isBlocked'] != null) {
-            box.write('is_blocked', data['isBlocked'] == true);
+            final existingCards = box.read('user_cards');
+            if (existingCards is! List || existingCards.isEmpty) {
+              box.write('is_blocked', data['isBlocked'] == true);
+            }
           }
           if (data['profilePictureUrl'] != null &&
               data['profilePictureUrl'].toString().isNotEmpty) {
@@ -1479,7 +1502,28 @@ class ApiService extends GetConnect {
             box.write('entityId', data['entityId']);
           }
           if (data['cards'] != null && data['cards'] is List) {
-            box.write('user_cards', data['cards']);
+            final cardsList = data['cards'] as List;
+            box.write('user_cards', cardsList);
+            if (cardsList.isNotEmpty && cardsList.first is Map) {
+              final firstCard = cardsList.first as Map;
+              final rawStatus =
+                  firstCard['status']?.toString().toUpperCase() ?? '';
+              final bool isFirstPerm =
+                  rawStatus == 'BLOCKED' ||
+                  rawStatus == 'PERMANENT_BLOCK' ||
+                  rawStatus == 'PERMANENTLY_BLOCKED' ||
+                  firstCard['isPermanentlyBlocked'] == true;
+              final bool isFirstFrozen =
+                  !isFirstPerm &&
+                  (rawStatus == 'LOCKED' ||
+                      rawStatus == 'FROZEN' ||
+                      firstCard['isBlocked'] == true);
+              box.write('is_blocked', isFirstFrozen);
+              box.write('is_card_blocked', isFirstFrozen);
+              box.write('is_frozen', isFirstFrozen);
+              box.write('is_permanently_blocked', isFirstPerm);
+              box.write('is_card_permanently_blocked', isFirstPerm);
+            }
           }
           return data;
         }
@@ -1621,6 +1665,107 @@ class ApiService extends GetConnect {
       developer.log('[API Exception] Error fetching transactions: $e');
     }
     return null;
+  }
+
+  /// Fetch transaction statement JSON from GET /api/v1/transactions/statement
+  /// Query params: [fromDate] (YYYY-MM-DD), [toDate] (YYYY-MM-DD)
+  Future<StatementDownloadResult> downloadTransactionStatement({
+    String? fromDate,
+    String? toDate,
+  }) async {
+    try {
+      final Map<String, dynamic> queryParams = {};
+      if (fromDate != null && fromDate.trim().isNotEmpty) {
+        queryParams['fromDate'] = fromDate.trim();
+      }
+      if (toDate != null && toDate.trim().isNotEmpty) {
+        queryParams['toDate'] = toDate.trim();
+      }
+
+      developer.log(
+        '[API GET /api/v1/transactions/statement Request] Query: $queryParams',
+      );
+
+      final response = await getRequest<dynamic>(
+        '/api/v1/transactions/statement',
+        query: queryParams.isNotEmpty ? queryParams : null,
+      );
+
+      developer.log(
+        '[API GET /api/v1/transactions/statement Response] Status: ${response.statusCode}',
+      );
+
+      Map<String, dynamic>? decoded;
+      if (response.body is Map) {
+        decoded = Map<String, dynamic>.from(response.body as Map);
+      } else if (response.body is String &&
+          (response.body as String).trim().isNotEmpty) {
+        try {
+          final parsed = jsonDecode(response.body as String);
+          if (parsed is Map) decoded = Map<String, dynamic>.from(parsed);
+        } catch (_) {}
+      }
+
+      if (response.isOk && decoded != null) {
+        final bool isSuccess =
+            decoded['success'] == true || decoded['code'] == 'OK';
+        final data = decoded['data'] is Map
+            ? Map<String, dynamic>.from(decoded['data'] as Map)
+            : null;
+
+        if (isSuccess && data != null && data['content'] != null) {
+          final contentStr = data['content'].toString();
+          if (contentStr.trim().isEmpty) {
+            return StatementDownloadResult(
+              isSuccess: false,
+              errorMessage:
+                  'No transactions found for the selected date range.',
+            );
+          }
+
+          final apiFilename = data['filename']?.toString().trim();
+          final apiMimeType = data['mimeType']?.toString().trim();
+          final isTruncated = data['truncated'] == true;
+
+          return StatementDownloadResult(
+            isSuccess: true,
+            bytes: Uint8List.fromList(utf8.encode(contentStr)),
+            fileName: (apiFilename != null && apiFilename.isNotEmpty)
+                ? apiFilename
+                : null,
+            contentType: (apiMimeType != null && apiMimeType.isNotEmpty)
+                ? apiMimeType
+                : 'text/csv',
+            truncated: isTruncated,
+          );
+        }
+
+        return StatementDownloadResult(
+          isSuccess: false,
+          errorMessage:
+              decoded['message']?.toString() ?? 'Failed to download statement.',
+        );
+      }
+
+      String errorMsg =
+          'Failed to download statement (${response.statusCode ?? 'error'})';
+      if (decoded != null) {
+        errorMsg =
+            decoded['message']?.toString() ??
+            decoded['error']?.toString() ??
+            errorMsg;
+      } else if (response.statusText != null &&
+          response.statusText!.isNotEmpty) {
+        errorMsg = response.statusText!;
+      }
+      return StatementDownloadResult(isSuccess: false, errorMessage: errorMsg);
+    } catch (e) {
+      developer.log('[API Exception] Error downloading statement: $e');
+      return StatementDownloadResult(
+        isSuccess: false,
+        errorMessage: 'Unable to download statement. Please try again.',
+      );
+    }
   }
 
   Future<Map<String, dynamic>?> manageCardLock({

@@ -89,7 +89,7 @@ class _SendMoneySuccessViewState extends State<SendMoneySuccessView>
         : NumberFormat('#,##,##0.00', 'en_IN').format(controller.amount);
 
     final formattedDate = DateFormat(
-      'dd MMM yyyy, hh:mm a',
+      'dd MMM yyyy, hh:mm:ss a',
     ).format(DateTime.now());
 
     final mediaQuery = MediaQuery.of(context);

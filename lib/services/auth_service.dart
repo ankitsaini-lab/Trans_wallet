@@ -109,6 +109,13 @@ class AuthService extends GetxService {
     'reg_country',
     'reg_state',
     'reg_city',
+    'reg_isSameAsPermanent',
+    'reg_currentAddressLine1',
+    'reg_currentAddressLine2',
+    'reg_currentPincode',
+    'reg_currentCountry',
+    'reg_currentState',
+    'reg_currentCity',
     'kitNumber',
     'hasActivationCode',
 
@@ -464,18 +471,27 @@ class AuthService extends GetxService {
       if (Get.isOverlaysOpen) {
         Get.back(closeOverlays: true);
       }
+      final currentRoute = Get.currentRoute;
       if (Get.isRegistered<LoginSingupscreenController>()) {
-        Get.find<LoginSingupscreenController>().closeOtpPopupOnly();
+        final loginCtrl = Get.find<LoginSingupscreenController>();
+        if (!loginCtrl.isDisposed) {
+          loginCtrl.resetLoginState(clearPhone: true);
+        } else {
+          Get.delete<LoginSingupscreenController>(force: true);
+        }
       }
 
-      // 2. Persist logged out state in storage
+      // 2. Persist logged out state and clear remembered phone before mounting login view
+      await _storage.remove('phone');
+      await _storage.remove('remembered_phone');
+      await _storage.remove('mobileNumber');
+      await _storage.remove('user_mobile');
       await _storage.write('app_lock_enabled', false);
       await _storage.write('app_lock_disabled', true);
       await _storage.write(_keyIsLoggedIn, false);
 
       // 3. Navigate to login view immediately so underlying screens unmount before dismissing lock overlay
       if (navigateToLogin) {
-        final currentRoute = Get.currentRoute;
         if (currentRoute != '/login_singupview') {
           Get.offAllNamed('/login_singupview');
         }
@@ -488,7 +504,7 @@ class AuthService extends GetxService {
       }
 
       // 5. Clear all user data, storage keys, API caches, and purge in-memory controllers
-      await clearAllUserDataAndCache(keepRememberedPhone: true);
+      await clearAllUserDataAndCache(keepRememberedPhone: false);
     } catch (e) {
       developer.log('[AuthService] Error during logout: $e');
     } finally {

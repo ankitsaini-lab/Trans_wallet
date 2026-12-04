@@ -1,19 +1,23 @@
 import 'dart:developer' as developer;
+import 'dart:io';
 import 'package:flutter/material.dart';
+import 'package:share_plus/share_plus.dart';
 import 'package:transwallet/products/Recharge%20and%20Bills/theme.dart';
 import 'package:syncfusion_flutter_pdfviewer/pdfviewer.dart';
 import 'package:transwallet/widgets/app_bar_back_button.dart';
 import 'package:transwallet/widgets/constsize.dart';
 
 class PdfViewerScreen extends StatefulWidget {
-  final String pdfUrl;
+  final String? pdfUrl;
+  final String? filePath;
   final String title;
 
   const PdfViewerScreen({
     super.key,
-    required this.pdfUrl,
+    this.pdfUrl,
+    this.filePath,
     required this.title,
-  });
+  }) : assert(pdfUrl != null || filePath != null);
 
   @override
   State<PdfViewerScreen> createState() => _PdfViewerScreenState();
@@ -27,7 +31,20 @@ class _PdfViewerScreenState extends State<PdfViewerScreen> {
   @override
   void initState() {
     super.initState();
-    developer.log("PdfViewerScreen Opened for PDF URL => ${widget.pdfUrl}");
+    developer.log(
+      "PdfViewerScreen Opened => url: ${widget.pdfUrl}, file: ${widget.filePath}",
+    );
+  }
+
+  Future<void> _shareFile() async {
+    final path = widget.filePath;
+    if (path == null || path.isEmpty) return;
+    await SharePlus.instance.share(
+      ShareParams(
+        files: [XFile(path)],
+        subject: widget.title,
+      ),
+    );
   }
 
   @override
@@ -59,27 +76,53 @@ class _PdfViewerScreenState extends State<PdfViewerScreen> {
             letterSpacing: 0,
           ),
         ),
+        actions: [
+          if (widget.filePath != null && widget.filePath!.isNotEmpty)
+            IconButton(
+              icon: const Icon(Icons.share_rounded, color: Colors.black),
+              tooltip: 'Share / Save',
+              onPressed: _shareFile,
+            ),
+        ],
       ),
       body: Stack(
         children: [
           if (_errorMessage == null)
-            SfPdfViewer.network(
-              widget.pdfUrl,
-              controller: _pdfViewerController,
-              onDocumentLoaded: (PdfDocumentLoadedDetails details) {
-                developer.log("PDF Document Loaded Successfully");
-                setState(() {
-                  _isLoading = false;
-                });
-              },
-              onDocumentLoadFailed: (PdfDocumentLoadFailedDetails details) {
-                developer.log("PDF Document Load Failed: ${details.description}");
-                setState(() {
-                  _isLoading = false;
-                  _errorMessage = details.description;
-                });
-              },
-            ),
+            (widget.filePath != null && widget.filePath!.isNotEmpty)
+                ? SfPdfViewer.file(
+                    File(widget.filePath!),
+                    controller: _pdfViewerController,
+                    onDocumentLoaded: (PdfDocumentLoadedDetails details) {
+                      developer.log("PDF File Loaded Successfully");
+                      setState(() {
+                        _isLoading = false;
+                      });
+                    },
+                    onDocumentLoadFailed: (PdfDocumentLoadFailedDetails details) {
+                      developer.log("PDF File Load Failed: ${details.description}");
+                      setState(() {
+                        _isLoading = false;
+                        _errorMessage = details.description;
+                      });
+                    },
+                  )
+                : SfPdfViewer.network(
+                    widget.pdfUrl!,
+                    controller: _pdfViewerController,
+                    onDocumentLoaded: (PdfDocumentLoadedDetails details) {
+                      developer.log("PDF Document Loaded Successfully");
+                      setState(() {
+                        _isLoading = false;
+                      });
+                    },
+                    onDocumentLoadFailed: (PdfDocumentLoadFailedDetails details) {
+                      developer.log("PDF Document Load Failed: ${details.description}");
+                      setState(() {
+                        _isLoading = false;
+                        _errorMessage = details.description;
+                      });
+                    },
+                  ),
           if (_isLoading && _errorMessage == null)
             const Center(
               child: CircularProgressIndicator(

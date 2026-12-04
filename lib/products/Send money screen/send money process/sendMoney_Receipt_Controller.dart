@@ -287,12 +287,12 @@ class SendMoneyReceiptController extends GetxController {
         } else {
           parsed = DateTime.parse(timestamp!);
         }
-        return DateFormat('dd MMM yyyy, hh:mm a').format(parsed.toLocal());
+        return DateFormat('dd MMM yyyy, hh:mm:ss a').format(parsed.toLocal());
       } catch (_) {
         return timestamp;
       }
     }
-    return DateFormat('dd MMM yyyy, hh:mm a').format(DateTime.now());
+    return DateFormat('dd MMM yyyy, hh:mm:ss a').format(DateTime.now());
   }
 
   /// Dynamically build receipt rows containing ONLY valid data present from API or transaction

@@ -256,7 +256,7 @@ class _AllCardsScreenState extends State<AllCardsScreen> {
                                       card.isPermanentlyBlocked
                                           ? "Blocked"
                                           : (card.isBlocked
-                                                ? "Frozen"
+                                                ? "LOCKED"
                                                 : "Active"),
                                       style: TextStyle(
                                         color: card.isPermanentlyBlocked

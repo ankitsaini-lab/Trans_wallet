@@ -3,7 +3,6 @@ import 'package:flutter/material.dart';
 import 'package:get/get.dart';
 import 'package:transwallet/utilities/getStorage.dart';
 import 'package:transwallet/services/api_service.dart';
-import 'package:transwallet/products/Dashboard%20screen/widgets/mpin_verify_sheet.dart';
 
 class PremiumBalanceSection extends StatefulWidget {
   const PremiumBalanceSection({super.key});
@@ -20,28 +19,29 @@ class _PremiumBalanceSectionState extends State<PremiumBalanceSection> {
     if (_isRevealed) {
       _autoHide();
     } else {
-      _showMpinSheet();
+      _reveal();
     }
   }
 
   Future<void> _reveal() async {
+    setState(() {
+      _isRevealed = true;
+    });
+
+    _autoHideTimer?.cancel();
+    _autoHideTimer = Timer(const Duration(seconds: 5), () {
+      if (mounted) {
+        setState(() {
+          _isRevealed = false;
+        });
+      }
+    });
+
     if (Get.isRegistered<ApiService>()) {
       await ApiService.to.fetchWalletBalance();
-    }
-
-    if (mounted) {
-      setState(() {
-        _isRevealed = true;
-      });
-
-      _autoHideTimer?.cancel();
-      _autoHideTimer = Timer(const Duration(seconds: 5), () {
-        if (mounted) {
-          setState(() {
-            _isRevealed = false;
-          });
-        }
-      });
+      if (mounted) {
+        setState(() {});
+      }
     }
   }
 
@@ -56,18 +56,6 @@ class _PremiumBalanceSectionState extends State<PremiumBalanceSection> {
   void dispose() {
     _autoHideTimer?.cancel();
     super.dispose();
-  }
-
-  Future<void> _showMpinSheet() async {
-    Get.bottomSheet(
-      MpinVerifySheet(
-        onSuccess: _reveal,
-        title: "Enter MPIN to View Balance",
-        subtitle: "For your security, enter your 4-digit MPIN",
-      ),
-      isScrollControlled: true,
-      backgroundColor: Colors.transparent,
-    );
   }
 
   @override
@@ -140,21 +128,6 @@ class _PremiumBalanceSectionState extends State<PremiumBalanceSection> {
                           : CrossFadeState.showFirst,
                       duration: const Duration(milliseconds: 250),
                     ),
-                    if (!_isRevealed) ...[
-                      const SizedBox(width: 10),
-                      Container(
-                        padding: const EdgeInsets.all(5),
-                        decoration: BoxDecoration(
-                          shape: BoxShape.circle,
-                          color: const Color(0xFFFFCC00).withOpacity(0.15),
-                        ),
-                        child: const Icon(
-                          Icons.lock_outline_rounded,
-                          color: Color(0xFF111111),
-                          size: 13,
-                        ),
-                      ),
-                    ],
                   ],
                 ),
               ),

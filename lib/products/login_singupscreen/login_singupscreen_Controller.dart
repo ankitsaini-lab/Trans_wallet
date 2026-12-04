@@ -9,7 +9,6 @@ import 'package:transwallet/products/Recharge%20and%20Bills/theme.dart';
 import 'package:transwallet/services/auth_service.dart';
 import 'package:transwallet/services/api_service.dart';
 import 'package:transwallet/models/send_otp_model.dart';
-import 'package:transwallet/models/privacy_policy_model.dart';
 import 'package:transwallet/widgets/app_snackbar.dart';
 import 'package:transwallet/services/biometric_service.dart';
 import 'package:transwallet/services/app_lock_service.dart';
@@ -33,12 +32,16 @@ class LoginSingupscreenController extends GetxController {
     _timer?.cancel();
     clearOtp();
     otpError.value = '';
-    seconds.value = 60;
+    seconds.value = 120;
     canResend.value = false;
   }
 
+  bool _isDisposed = false;
+  bool get isDisposed => _isDisposed;
+
   /// Completely resets OTP popup overlay, input fields, errors, and timers
   void resetLoginState({bool clearPhone = false}) {
+    if (_isDisposed) return;
     closeOtpPopupOnly();
     phoneError.value = '';
     mpinError.value = '';
@@ -48,40 +51,6 @@ class LoginSingupscreenController extends GetxController {
     if (clearPhone) {
       phoneController.clear();
       phone.value = '';
-    }
-  }
-
-  // Privacy Policy state (persisted in-memory so it only fetches on-demand when user opens sheet)
-  static PrivacyPolicyData? _cachedPrivacyPolicyData;
-  final Rxn<PrivacyPolicyData> privacyPolicyData = Rxn<PrivacyPolicyData>();
-  final RxBool isPrivacyPolicyLoading = false.obs;
-
-  Future<void> fetchPrivacyPolicy({bool force = false}) async {
-    if (!force) {
-      if (privacyPolicyData.value != null) return;
-      if (_cachedPrivacyPolicyData != null) {
-        privacyPolicyData.value = _cachedPrivacyPolicyData;
-        return;
-      }
-    }
-    if (isPrivacyPolicyLoading.value) return;
-    isPrivacyPolicyLoading.value = true;
-    try {
-      final response = await ApiService.to.getPrivacyPolicy(force: force);
-      if (response.isOk && response.body != null) {
-        final policyResp = PrivacyPolicyResponse.fromJson(response.body!);
-        if (policyResp.success && policyResp.data != null) {
-          _cachedPrivacyPolicyData = policyResp.data;
-          privacyPolicyData.value = policyResp.data;
-          log(
-            "[Privacy Policy] Successfully loaded policy from API: ${policyResp.data!.sections.length} sections",
-          );
-        }
-      }
-    } catch (e) {
-      log("[Privacy Policy] Failed to fetch privacy policy: $e");
-    } finally {
-      isPrivacyPolicyLoading.value = false;
     }
   }
 
@@ -108,23 +77,7 @@ class LoginSingupscreenController extends GetxController {
   @override
   void onInit() {
     super.onInit();
-    if (_cachedPrivacyPolicyData != null) {
-      privacyPolicyData.value = _cachedPrivacyPolicyData;
-    }
     closeOtpPopupOnly();
-    // Pre-fill phone if saved and not already set in phoneController
-    if (phoneController.text.isEmpty) {
-      final savedPhone =
-          box.read<String>('remembered_phone') ?? box.read<String>('phone');
-      if (savedPhone != null && savedPhone.isNotEmpty) {
-        final cleanPhone = savedPhone.replaceAll(RegExp(r'\D'), '');
-        final finalPhone = cleanPhone.length > 10
-            ? cleanPhone.substring(cleanPhone.length - 10)
-            : cleanPhone;
-        phoneController.text = finalPhone;
-        phone.value = finalPhone;
-      }
-    }
 
     phoneController.addListener(() {
       final entered = phoneController.text.trim();
@@ -292,43 +245,40 @@ class LoginSingupscreenController extends GetxController {
     }
   }
 
+  bool _validatePhone(String rawPhone) {
+    final clean = rawPhone.trim();
+    if (clean.isEmpty) {
+      phoneError.value = "Mobile number is required";
+      return false;
+    }
+    if (!RegExp(r'^[0-9]{10}$').hasMatch(clean)) {
+      phoneError.value = "Mobile number must be 10 digits";
+      return false;
+    }
+    phoneError.value = "";
+    return true;
+  }
+
   void onPrimaryActionPressed() {
+    if (!_validatePhone(phoneController.text)) {
+      return;
+    }
+
     if (!isChecked.value) {
       AppSnackbar.error("Please accept the Terms & Conditions to proceed");
       return;
     }
 
-    _showPrivacyPolicyDialog();
-  }
-
-  /// Shows the User Data Privacy Policy bottom sheet before sending OTP.
-  /// Only calls [sendOtp] if the user taps "Agree & Continue".
-  void _showPrivacyPolicyDialog() {
-    if (privacyPolicyData.value == null && !isPrivacyPolicyLoading.value) {
-      fetchPrivacyPolicy();
-    }
-    Get.bottomSheet(
-      _PrivacyPolicySheet(onAgreed: sendOtp, controller: this),
-      isScrollControlled: true,
-      enableDrag: false,
-      backgroundColor: Colors.transparent,
-      ignoreSafeArea: false,
-    );
+    sendOtp();
   }
 
   Future<void> loginWithMpin() async {
     final enteredPhone = phoneController.text.trim();
     final enteredMpin = mpinController.text.trim();
 
-    if (enteredPhone.isEmpty) {
-      phoneError.value = "Mobile number is required";
+    if (!_validatePhone(enteredPhone)) {
       return;
     }
-    if (enteredPhone.length != 10) {
-      phoneError.value = "Enter valid 10 digit number";
-      return;
-    }
-    phoneError.value = "";
 
     if (enteredMpin.isEmpty) {
       mpinError.value = "MPIN is required";
@@ -510,16 +460,29 @@ class LoginSingupscreenController extends GetxController {
 
   var otp = ''.obs;
 
-  var seconds = 60.obs;
+  var seconds = 120.obs;
   var canResend = false.obs;
   Timer? _timer;
 
-  bool get isValidPhone => phone.value.length == 10;
+  String get formattedTimer {
+    final m = seconds.value ~/ 60;
+    final s = seconds.value % 60;
+    return '${m.toString().padLeft(2, '0')}:${s.toString().padLeft(2, '0')}';
+  }
+
+  bool get isValidPhone =>
+      RegExp(r'^[0-9]{10}$').hasMatch(phone.value.trim());
   bool get canSendOtp => isValidPhone && isChecked.value;
   bool get isOtpComplete => otp.value.length == 6;
 
   void updatePhone(String value) {
-    phone.value = value;
+    final trimmed = value.trim();
+    phone.value = trimmed;
+    if (trimmed.isEmpty || RegExp(r'^[0-9]{10}$').hasMatch(trimmed)) {
+      phoneError.value = '';
+    } else if (phoneError.value.isNotEmpty) {
+      phoneError.value = "Mobile number must be 10 digits";
+    }
   }
 
   void toggleCheck(bool? value) {
@@ -537,17 +500,9 @@ class LoginSingupscreenController extends GetxController {
   Future<void> _sendOtp() async {
     final phone = phoneController.text.trim();
 
-    if (phone.isEmpty) {
-      phoneError.value = "Mobile number is required";
+    if (!_validatePhone(phone)) {
       return;
     }
-
-    if (phone.length != 10) {
-      phoneError.value = "Enter valid 10 digit number";
-      return;
-    }
-
-    phoneError.value = "";
 
     if (!isChecked.value) {
       AppSnackbar.error("Please accept the Terms & Conditions to proceed");
@@ -943,15 +898,16 @@ class LoginSingupscreenController extends GetxController {
   }
 
   void startTimer() {
-    seconds.value = 60;
+    seconds.value = 120;
     canResend.value = false;
 
     _timer?.cancel();
 
     _timer = Timer.periodic(const Duration(seconds: 1), (timer) {
-      if (seconds.value > 0) {
+      if (seconds.value > 1) {
         seconds.value--;
       } else {
+        seconds.value = 0;
         canResend.value = true;
         timer.cancel();
       }
@@ -959,8 +915,6 @@ class LoginSingupscreenController extends GetxController {
   }
 
   void resendOtp() {
-    if (!canResend.value) return;
-
     clearOtp();
 
     _sendOtp();
@@ -1001,6 +955,7 @@ class LoginSingupscreenController extends GetxController {
 
   @override
   void onClose() {
+    _isDisposed = true;
     SmsUserConsentService.stopListening();
     _mpinVisibilityTimer?.cancel();
     _timer?.cancel();
@@ -1033,419 +988,6 @@ class LoginSingupscreenController extends GetxController {
         otp.value = val;
         onCompleted(val);
       },
-    );
-  }
-}
-
-// ─────────────────────────────────────────────────────────────────────────────
-// Privacy Policy Bottom Sheet
-// Shown before the OTP is sent. User must tap "Agree & Continue" to proceed.
-// "Decline" closes the sheet without doing anything.
-// ─────────────────────────────────────────────────────────────────────────────
-
-// Stateful because it owns the consent checkbox in the consent section.
-class _PrivacyPolicySheet extends StatefulWidget {
-  final VoidCallback onAgreed;
-  final LoginSingupscreenController? controller;
-  const _PrivacyPolicySheet({required this.onAgreed, this.controller});
-
-  @override
-  State<_PrivacyPolicySheet> createState() => _PrivacyPolicySheetState();
-}
-
-class _PrivacyPolicySheetState extends State<_PrivacyPolicySheet> {
-  bool _consentChecked = false;
-
-  LoginSingupscreenController get _controller =>
-      widget.controller ?? Get.find<LoginSingupscreenController>();
-
-  @override
-  Widget build(BuildContext context) {
-    final screenHeight = MediaQuery.of(context).size.height;
-    final agreeEnabled = _consentChecked;
-
-    return SafeArea(
-      child: Container(
-        height: screenHeight * 0.88,
-        decoration: const BoxDecoration(
-          color: Colors.white,
-          borderRadius: BorderRadius.vertical(top: Radius.circular(24)),
-        ),
-        child: Column(
-          children: [
-            // ── Drag handle ──────────────────────────────────────────────────
-            const SizedBox(height: 12),
-            Container(
-              width: 40,
-              height: 4,
-              decoration: BoxDecoration(
-                color: const Color(0xFFE5E7EB),
-                borderRadius: BorderRadius.circular(2),
-              ),
-            ),
-            const SizedBox(height: 20),
-
-            // ── Header ───────────────────────────────────────────────────────
-            Padding(
-              padding: const EdgeInsets.symmetric(horizontal: 24),
-              child: Row(
-                children: [
-                  Container(
-                    padding: const EdgeInsets.all(10),
-                    decoration: BoxDecoration(
-                      color: primaryLightYellow,
-                      borderRadius: BorderRadius.circular(12),
-                    ),
-                    child: const Icon(
-                      Icons.privacy_tip_rounded,
-                      color: primaryRed,
-                      size: 24,
-                    ),
-                  ),
-                  const SizedBox(width: 14),
-                  Expanded(
-                    child: Obx(
-                      () => Text(
-                        _controller.privacyPolicyData.value?.title ??
-                            'User Data Privacy Policy',
-                        style: const TextStyle(
-                          fontSize: 18,
-                          fontWeight: FontWeight.w800,
-                          color: Color(0xFF111111),
-                          letterSpacing: -0.3,
-                        ),
-                      ),
-                    ),
-                  ),
-                ],
-              ),
-            ),
-
-            const SizedBox(height: 16),
-            const Divider(height: 1, color: Color(0xFFF3F4F6)),
-
-            // ── Scrollable policy content ────────────────────────────────────
-            Expanded(
-              child: Obx(() {
-                if (_controller.isPrivacyPolicyLoading.value &&
-                    _controller.privacyPolicyData.value == null) {
-                  return const Center(
-                    child: Padding(
-                      padding: EdgeInsets.symmetric(vertical: 40),
-                      child: CircularProgressIndicator(),
-                    ),
-                  );
-                }
-
-                final policyData = _controller.privacyPolicyData.value;
-                if (policyData == null || policyData.sections.isEmpty) {
-                  return Center(
-                    child: Padding(
-                      padding: const EdgeInsets.symmetric(vertical: 40),
-                      child: Column(
-                        mainAxisSize: MainAxisSize.min,
-                        children: [
-                          const Icon(
-                            Icons.info_outline_rounded,
-                            size: 40,
-                            color: Colors.grey,
-                          ),
-                          const SizedBox(height: 12),
-                          const Text(
-                            'No policy data available',
-                            style: TextStyle(
-                              fontSize: 14,
-                              color: Color(0xFF6B7280),
-                            ),
-                          ),
-                          const SizedBox(height: 12),
-                          TextButton(
-                            onPressed: () =>
-                                _controller.fetchPrivacyPolicy(force: true),
-                            child: const Text('Retry'),
-                          ),
-                        ],
-                      ),
-                    ),
-                  );
-                }
-
-                final sections = policyData.sections;
-
-                return SingleChildScrollView(
-                  padding: const EdgeInsets.symmetric(
-                    horizontal: 24,
-                    vertical: 20,
-                  ),
-                  child: Column(
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    children: [
-                      ...sections.asMap().entries.map((entry) {
-                        final index = entry.key;
-                        final section = entry.value;
-                        final isConsent =
-                            section.heading.trim().toLowerCase() == 'consent' ||
-                            (index == sections.length - 1 &&
-                                section.heading.toLowerCase().contains(
-                                  'consent',
-                                ));
-
-                        if (isConsent) {
-                          final consentText = section.paragraphs.join('\n\n');
-
-                          return Padding(
-                            padding: const EdgeInsets.only(bottom: 12),
-                            child: _PolicySection(
-                              number: '${index + 1}',
-                              title: section.heading,
-                              customBody: GestureDetector(
-                                onTap: () => setState(
-                                  () => _consentChecked = !_consentChecked,
-                                ),
-                                child: Container(
-                                  padding: const EdgeInsets.all(14),
-                                  decoration: BoxDecoration(
-                                    color: _consentChecked
-                                        ? const Color(0xFFF8F8F8)
-                                        : const Color(0xFFF8F8F8),
-                                    borderRadius: BorderRadius.circular(12),
-                                    border: Border.all(
-                                      color: _consentChecked
-                                          ? const Color(0xFFE7E7E7)
-                                          : const Color(0xFFE7E7E7),
-                                      width: 1.5,
-                                    ),
-                                  ),
-                                  child: Row(
-                                    crossAxisAlignment:
-                                        CrossAxisAlignment.start,
-                                    children: [
-                                      // Checkbox
-                                      Container(
-                                        width: 20,
-                                        height: 20,
-                                        margin: const EdgeInsets.only(top: 1),
-                                        decoration: BoxDecoration(
-                                          color: _consentChecked
-                                              ? primaryRed
-                                              : Colors.white,
-                                          borderRadius: BorderRadius.circular(
-                                            4,
-                                          ),
-                                          border: Border.all(
-                                            color: _consentChecked
-                                                ? primaryRed
-                                                : const Color(0xFF9CA3AF),
-                                            width: 1.5,
-                                          ),
-                                        ),
-                                        child: _consentChecked
-                                            ? const Icon(
-                                                Icons.check,
-                                                size: 13,
-                                                color: Colors.white,
-                                              )
-                                            : null,
-                                      ),
-                                      const SizedBox(width: 12),
-                                      // Consent text
-                                      Expanded(
-                                        child: Text(
-                                          consentText,
-                                          style: const TextStyle(
-                                            fontSize: 13,
-                                            height: 1.6,
-                                            color: Color(0xFF6B7280),
-                                          ),
-                                        ),
-                                      ),
-                                    ],
-                                  ),
-                                ),
-                              ),
-                            ),
-                          );
-                        }
-
-                        return Padding(
-                          padding: const EdgeInsets.only(bottom: 20),
-                          child: _PolicySection(
-                            number: '${index + 1}',
-                            title: section.heading,
-                            paragraphs: section.paragraphs,
-                            bullets: section.bullets,
-                          ),
-                        );
-                      }),
-                      const SizedBox(height: 8),
-                    ],
-                  ),
-                );
-              }),
-            ),
-
-            const Divider(height: 1, color: Color(0xFFF3F4F6)),
-
-            // ── Action buttons ───────────────────────────────────────────────
-            Padding(
-              padding: const EdgeInsets.fromLTRB(20, 10, 20, 10),
-              child: Row(
-                children: [
-                  // Decline
-                  Expanded(
-                    child: GestureDetector(
-                      onTap: () => Get.back(),
-                      child: Container(
-                        height: 50,
-                        padding: const EdgeInsets.symmetric(vertical: 10),
-                        decoration: BoxDecoration(
-                          color: const Color(0xFFFEF2F2),
-                          borderRadius: BorderRadius.circular(30),
-                          border: Border.all(
-                            color: const Color(0xFFFCA5A5),
-                            width: 1.5,
-                          ),
-                        ),
-                        child: const Center(
-                          child: Text(
-                            'Decline',
-                            style: TextStyle(
-                              fontSize: 12,
-                              fontWeight: FontWeight.w700,
-                              color: Color(0xFFEF4444),
-                            ),
-                          ),
-                        ),
-                      ),
-                    ),
-                  ),
-                  const SizedBox(width: 12),
-                  // Agree & Continue — active only when consent checkbox is ticked
-                  Expanded(
-                    child: GestureDetector(
-                      onTap: agreeEnabled
-                          ? () {
-                              Get.back();
-                              widget.onAgreed();
-                            }
-                          : null,
-                      child: AnimatedContainer(
-                        height: 50,
-                        duration: const Duration(milliseconds: 200),
-                        padding: const EdgeInsets.symmetric(vertical: 10),
-                        decoration: BoxDecoration(
-                          color: agreeEnabled
-                              ? Colors.black
-                              : const Color(0xFFD1D5DB),
-                          borderRadius: BorderRadius.circular(30),
-                        ),
-                        child: Center(
-                          child: Text(
-                            'Agree & Continue',
-                            textAlign: TextAlign.center,
-                            style: TextStyle(
-                              fontSize: 12,
-                              fontWeight: FontWeight.w600,
-                              color: agreeEnabled
-                                  ? Colors.white
-                                  : const Color(0xFF9CA3AF),
-                              height: 1.3,
-                            ),
-                          ),
-                        ),
-                      ),
-                    ),
-                  ),
-                ],
-              ),
-            ),
-          ],
-        ),
-      ),
-    );
-  }
-}
-
-/// Renders a single numbered policy section.
-/// If [customBody] is provided it is rendered instead of the plain [body] or [paragraphs]/[bullets].
-class _PolicySection extends StatelessWidget {
-  final String number;
-  final String title;
-  final List<String>? paragraphs;
-  final List<String>? bullets;
-  final Widget? customBody;
-
-  const _PolicySection({
-    required this.number,
-    required this.title,
-    this.paragraphs,
-    this.bullets,
-    this.customBody,
-  });
-
-  @override
-  Widget build(BuildContext context) {
-    return Column(
-      crossAxisAlignment: CrossAxisAlignment.start,
-      children: [
-        Text(
-          '$number. $title',
-          style: const TextStyle(
-            fontSize: 15,
-            fontWeight: FontWeight.w800,
-            color: Color(0xFF111111),
-          ),
-        ),
-        const SizedBox(height: 8),
-        if (customBody != null)
-          customBody!
-        else ...[
-          if (paragraphs != null && paragraphs!.isNotEmpty)
-            ...paragraphs!.map(
-              (p) => Padding(
-                padding: const EdgeInsets.only(bottom: 8),
-                child: Text(
-                  p,
-                  style: const TextStyle(
-                    fontSize: 13,
-                    height: 1.65,
-                    color: Color(0xFF4B5563),
-                  ),
-                ),
-              ),
-            ),
-          if (bullets != null && bullets!.isNotEmpty)
-            ...bullets!.map(
-              (b) => Padding(
-                padding: const EdgeInsets.only(bottom: 6),
-                child: Row(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    const Text(
-                      '• ',
-                      style: TextStyle(
-                        fontSize: 13,
-                        fontWeight: FontWeight.bold,
-                        color: Color(0xFF4B5563),
-                        height: 1.65,
-                      ),
-                    ),
-                    Expanded(
-                      child: Text(
-                        b,
-                        style: const TextStyle(
-                          fontSize: 13,
-                          height: 1.65,
-                          color: Color(0xFF4B5563),
-                        ),
-                      ),
-                    ),
-                  ],
-                ),
-              ),
-            ),
-        ],
-      ],
     );
   }
 }

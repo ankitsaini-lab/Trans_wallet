@@ -67,8 +67,14 @@ class _ForgotPinViewState extends State<ForgotPinView> {
 
   // Resend OTP Timer
   Timer? _timer;
-  int _timerSeconds = 30;
+  int _timerSeconds = 120;
   bool _canResend = false;
+
+  String get _timerLabel {
+    final m = _timerSeconds ~/ 60;
+    final s = _timerSeconds % 60;
+    return '${m.toString().padLeft(2, '0')}:${s.toString().padLeft(2, '0')}';
+  }
 
   @override
   void initState() {
@@ -169,7 +175,7 @@ class _ForgotPinViewState extends State<ForgotPinView> {
   void _startResendTimer() {
     _timer?.cancel();
     setState(() {
-      _timerSeconds = 30;
+      _timerSeconds = 120;
       _canResend = false;
     });
 
@@ -310,10 +316,6 @@ class _ForgotPinViewState extends State<ForgotPinView> {
     }
   }
 
-  // ==========================================
-  // STEP 2: Verify OTP
-  // POST /api/v1/auth/mpin/forgot/otp/verify
-  // ==========================================
   Future<void> _verifyOtp() async {
     if (_enteredOtp.length != 6) {
       setState(() => _otpError = 'Please enter complete 6-digit OTP');
@@ -344,7 +346,8 @@ class _ForgotPinViewState extends State<ForgotPinView> {
       if (!mounted) return;
       setState(() => _isLoading = false);
 
-      final Map<String, dynamic>? body = _parseResponse(response.body);
+      final Map<String, dynamic>? body =
+          _parseResponse(response.body) ?? _parseResponse(response.bodyString);
       if (response.status.isOk && body != null) {
         final bool isSuccess = body['success'] == true || body['code'] == 'OK';
         if (isSuccess && body['data'] != null) {
@@ -360,9 +363,13 @@ class _ForgotPinViewState extends State<ForgotPinView> {
       }
 
       final errorMsg = _extractErrorMessage(
-        response.body,
+        body ?? response.body ?? response.bodyString,
         fallback: "Invalid OTP. Please try again.",
       );
+      if (_isResetTokenError(response, body, errorMsg)) {
+        _showResetTokenExpiredDialog(message: errorMsg);
+        return;
+      }
       setState(() => _otpError = errorMsg);
       AppSnackbar.error(errorMsg);
     } catch (e) {
@@ -459,50 +466,93 @@ class _ForgotPinViewState extends State<ForgotPinView> {
         }
       }
 
-      final Map<String, dynamic>? bodyMap = _parseResponse(response.body);
+      final Map<String, dynamic>? bodyMap =
+          _parseResponse(response.body) ?? _parseResponse(response.bodyString);
       String? backendDobError;
       String? backendPanError;
+      String errorCode = '';
+
+      String? nonEmptyString(dynamic v) {
+        if (v == null) return null;
+        final s = v.toString().trim();
+        if (s.isEmpty || s == 'null') return null;
+        return s;
+      }
+
+      void extractFieldErrors(dynamic source) {
+        if (source is! Map) return;
+        backendDobError ??= nonEmptyString(
+          source['dateOfBirth'] ?? source['dob'],
+        );
+        backendPanError ??= nonEmptyString(
+          source['panLast4'] ?? source['pan'] ?? source['panNumber'],
+        );
+      }
 
       if (bodyMap != null) {
-        final dynamic errorsObj =
-            bodyMap['errors'] ?? bodyMap['error'] ?? bodyMap['data'];
-        if (errorsObj is Map) {
-          backendDobError = (errorsObj['dateOfBirth'] ?? errorsObj['dob'])
-              ?.toString();
-          backendPanError =
-              (errorsObj['panLast4'] ??
-                      errorsObj['pan'] ??
-                      errorsObj['panNumber'])
-                  ?.toString();
+        errorCode = bodyMap['code']?.toString().trim().toUpperCase() ?? '';
+        final dynamic dataObj = bodyMap['data'];
+        if (dataObj is Map) {
+          extractFieldErrors(dataObj['fields']);
+          extractFieldErrors(dataObj);
         }
+        extractFieldErrors(bodyMap['fields']);
+        extractFieldErrors(bodyMap['errors']);
+        extractFieldErrors(bodyMap['error']);
       }
 
       final errorMsg = _extractErrorMessage(
-        response.body,
+        bodyMap ?? response.body ?? response.bodyString,
         fallback: "PAN or Date of Birth verification failed.",
       );
 
+      if (_isResetTokenError(response, bodyMap, errorMsg)) {
+        _showResetTokenExpiredDialog(message: errorMsg);
+        return;
+      }
+
       final lowerError = errorMsg.toLowerCase();
-      final isDobError =
-          backendDobError != null ||
-          lowerError.contains('dob') ||
-          lowerError.contains('birth') ||
-          lowerError.contains('date');
-      final isPanError = backendPanError != null || lowerError.contains('pan');
+      final bool hasExplicitFieldErrors =
+          backendDobError != null || backendPanError != null;
+      final bool isDobCode =
+          errorCode == 'DOB_MISMATCH' || errorCode == 'INVALID_DOB';
+      final bool isPanCode =
+          errorCode == 'PAN_MISMATCH' || errorCode == 'INVALID_PAN';
+      final bool isIdentityMismatch = errorCode == 'IDENTITY_MISMATCH';
 
       setState(() {
-        if (isDobError && !isPanError) {
-          _dobError = backendDobError ?? errorMsg;
+        if (hasExplicitFieldErrors) {
+          // Trust exact field errors from backend (data.fields) without keyword guessing
+          _dobError = backendDobError ?? '';
+          _panError = backendPanError ?? '';
+        } else if (isDobCode) {
+          _dobError = errorMsg;
           _panError = '';
-        } else if (isPanError && !isDobError) {
-          _panError = backendPanError ?? errorMsg;
-          _dobError = '';
-        } else if (isDobError && isPanError) {
-          _dobError = backendDobError ?? errorMsg;
-          _panError = backendPanError ?? errorMsg;
-        } else {
-          // General verification failure without specific field indicator
+        } else if (isPanCode) {
           _panError = errorMsg;
+          _dobError = '';
+        } else if (isIdentityMismatch) {
+          _dobError = errorMsg;
+          _panError = errorMsg;
+        } else {
+          final isDobError =
+              lowerError.contains('dob') ||
+              lowerError.contains('birth') ||
+              lowerError.contains('date');
+          final isPanError = lowerError.contains('pan');
+          if (isDobError && !isPanError) {
+            _dobError = errorMsg;
+            _panError = '';
+          } else if (isPanError && !isDobError) {
+            _panError = errorMsg;
+            _dobError = '';
+          } else if (isDobError && isPanError) {
+            _dobError = errorMsg;
+            _panError = errorMsg;
+          } else {
+            _panError = errorMsg;
+            _dobError = '';
+          }
         }
       });
       AppSnackbar.error(errorMsg);
@@ -665,14 +715,20 @@ class _ForgotPinViewState extends State<ForgotPinView> {
         }
       }
 
+      final Map<String, dynamic>? resetErrorBody =
+          _parseResponse(response.body) ?? _parseResponse(response.bodyString);
       final errorMsg = _extractErrorMessage(
-        response.body,
+        resetErrorBody ?? response.body ?? response.bodyString,
         fallback: "Failed to reset MPIN. Please try again.",
       );
       setState(() {
         _isLoading = false;
         _mpinError = errorMsg;
       });
+      if (_isResetTokenError(response, resetErrorBody, errorMsg)) {
+        _showResetTokenExpiredDialog(message: errorMsg);
+        return;
+      }
       AppSnackbar.error(errorMsg);
     } catch (e) {
       if (!mounted) return;
@@ -681,6 +737,159 @@ class _ForgotPinViewState extends State<ForgotPinView> {
         _mpinError = "Error resetting MPIN: $e";
       });
       AppSnackbar.error("Error: $e");
+    }
+  }
+
+  bool _isResetTokenDialogOpen = false;
+
+  bool _isResetTokenError(
+    Response response,
+    Map<String, dynamic>? bodyMap,
+    String errorMsg,
+  ) {
+    if (response.statusCode == 401) return true;
+    final code = bodyMap?['code']?.toString().trim().toUpperCase() ?? '';
+    if (code == 'RESET_TOKEN_INVALID' ||
+        code == 'RESET_TOKEN_EXPIRED' ||
+        code == 'TOKEN_EXPIRED' ||
+        code == 'INVALID_TOKEN' ||
+        code == 'TOKEN_INVALID' ||
+        code == 'UNAUTHORIZED') {
+      return true;
+    }
+    final lower = errorMsg.toLowerCase();
+    return lower.contains('reset token') ||
+        lower.contains('token invalid') ||
+        lower.contains('token is invalid') ||
+        lower.contains('invalid token') ||
+        lower.contains('token expired') ||
+        lower.contains('token is expired') ||
+        lower.contains('token has expired');
+  }
+
+  void _resetToEnterMobileStage() {
+    _timer?.cancel();
+    _providerRef = '';
+    _resetToken = '';
+    _enteredOtp = '';
+    _panController.clear();
+    _selectedDob = null;
+    _dobDisplay = '';
+    _newMpin = '';
+    _confirmMpin = '';
+    _phoneError = '';
+    _otpError = '';
+    _panError = '';
+    _dobError = '';
+    _mpinError = '';
+    _isLoading = false;
+    _isSuccess = false;
+    _mpinSubStage = 1;
+    _stage = 1;
+  }
+
+  Future<void> _showResetTokenExpiredDialog({String? message}) async {
+    if (!mounted || _isResetTokenDialogOpen) return;
+    _isResetTokenDialogOpen = true;
+    FocusScope.of(context).unfocus();
+
+    final resolvedMessage = (message != null && message.trim().isNotEmpty)
+        ? message.trim()
+        : 'Your reset session has expired or is invalid. Please verify your registered mobile number again.';
+
+    try {
+      await showDialog<void>(
+        context: context,
+        barrierDismissible: false,
+        builder: (dialogContext) {
+          return PopScope(
+            canPop: false,
+            child: Dialog(
+              shape: RoundedRectangleBorder(
+                borderRadius: BorderRadius.circular(24),
+              ),
+              backgroundColor: Colors.white,
+              elevation: 10,
+              child: Padding(
+                padding: const EdgeInsets.symmetric(
+                  horizontal: 24,
+                  vertical: 24,
+                ),
+                child: Column(
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    Container(
+                      width: 64,
+                      height: 64,
+                      decoration: BoxDecoration(
+                        color: _primaryRed.withValues(alpha: 0.1),
+                        shape: BoxShape.circle,
+                      ),
+                      child: const Center(
+                        child: Icon(
+                          Icons.lock_clock_rounded,
+                          color: _primaryRed,
+                          size: 32,
+                        ),
+                      ),
+                    ),
+                    const SizedBox(height: 18),
+                    const Text(
+                      'Session Expired',
+                      textAlign: TextAlign.center,
+                      style: TextStyle(
+                        fontSize: 18,
+                        fontWeight: FontWeight.w700,
+                        color: _textColor,
+                      ),
+                    ),
+                    const SizedBox(height: 10),
+                    Text(
+                      resolvedMessage,
+                      textAlign: TextAlign.center,
+                      style: const TextStyle(
+                        fontSize: 13.5,
+                        color: _secondaryText,
+                        height: 1.4,
+                      ),
+                    ),
+                    const SizedBox(height: 24),
+                    SizedBox(
+                      width: double.infinity,
+                      child: ElevatedButton(
+                        onPressed: () {
+                          Navigator.of(dialogContext).pop();
+                          if (mounted) {
+                            setState(_resetToEnterMobileStage);
+                          }
+                        },
+                        style: ElevatedButton.styleFrom(
+                          backgroundColor: Colors.black,
+                          foregroundColor: Colors.white,
+                          elevation: 0,
+                          padding: const EdgeInsets.symmetric(vertical: 14),
+                          shape: RoundedRectangleBorder(
+                            borderRadius: BorderRadius.circular(30),
+                          ),
+                        ),
+                        child: const Text(
+                          'OK',
+                          style: TextStyle(
+                            fontWeight: FontWeight.w700,
+                            fontSize: 15,
+                          ),
+                        ),
+                      ),
+                    ),
+                  ],
+                ),
+              ),
+            ),
+          );
+        },
+      );
+    } finally {
+      _isResetTokenDialogOpen = false;
     }
   }
 
@@ -1159,36 +1368,39 @@ class _ForgotPinViewState extends State<ForgotPinView> {
 
         SizedBox(height: isCompact ? 16 : 24),
 
-        // Resend Timer Row
-        Wrap(
-          alignment: WrapAlignment.center,
-          crossAxisAlignment: WrapCrossAlignment.center,
+        // OTP validity & Resend Row
+        Column(
           children: [
             const Text(
-              "Didn't receive code? ",
-              style: TextStyle(fontSize: 13, color: _secondaryText),
+              "OTP is valid for 5 minutes",
+              style: TextStyle(
+                fontSize: 12.5,
+                color: _secondaryText,
+                fontWeight: FontWeight.w500,
+              ),
             ),
-            if (_canResend)
-              GestureDetector(
-                onTap: _sendOtp,
-                child: const Text(
-                  "Resend OTP",
-                  style: TextStyle(
-                    fontSize: 13,
-                    fontWeight: FontWeight.w700,
-                    color: _primaryRed,
+            const SizedBox(height: 8),
+            Wrap(
+              alignment: WrapAlignment.center,
+              crossAxisAlignment: WrapCrossAlignment.center,
+              children: [
+                const Text(
+                  "Didn't receive code? ",
+                  style: TextStyle(fontSize: 13, color: _secondaryText),
+                ),
+                GestureDetector(
+                  onTap: _sendOtp,
+                  child: const Text(
+                    "Resend OTP",
+                    style: TextStyle(
+                      fontSize: 13,
+                      fontWeight: FontWeight.w700,
+                      color: _primaryRed,
+                    ),
                   ),
                 ),
-              )
-            else
-              Text(
-                "Resend in ${_timerSeconds}s",
-                style: const TextStyle(
-                  fontSize: 13,
-                  fontWeight: FontWeight.w600,
-                  color: _primaryRed,
-                ),
-              ),
+              ],
+            ),
           ],
         ),
 
